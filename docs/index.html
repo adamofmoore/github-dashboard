@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitHub Dashboard: count what you shipped</title>
+<meta name="description" content="A local dashboard of your own GitHub activity: assigned issues, open pull requests, and what you opened, merged and closed each day. Free, open source, and yours to fork.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05080c">
+<link rel="canonical" href="https://adamofmoore.github.io/github-dashboard/">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta property="og:type" content="website">
+<meta property="og:title" content="GitHub Dashboard: count what you shipped">
+<meta property="og:description" content="A local dashboard of your own GitHub activity. Free, open source, and yours to fork.">
+<meta property="og:url" content="https://adamofmoore.github.io/github-dashboard/">
+<meta property="og:image" content="https://adamofmoore.github.io/github-dashboard/screenshot.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #05080c;
+  --panel: rgba(11, 16, 24, 0.78);
+  --panel-solid: #0b1118;
+  --line: rgba(160, 190, 220, 0.12);
+  --line-strong: rgba(160, 190, 220, 0.24);
+  --text: #e8eef5;
+  --soft: #c3cdd8;
+  --muted: #9eabb9;
+  --accent: #5cb8ff;
+  --accent-hi: #9bd6ff;
+  --accent-ink: #00131d;
+  --green: #7ee787;
+  --violet: #d2a8ff;
+  --amber: #ffb454;
+  /* The dashboard's own four series, lifted for a darker page. */
+  --s1: #4c97f0;
+  --s2: #ee6c35;
+  --s3: #25b583;
+  --s4: #e09a12;
+  --text-heading: clamp(2rem, 1.2rem + 2.6vw, 2.75rem);
+  --text-body: 1.0625rem;
+  --text-sm: 0.875rem;
+  --radius: 14px;
+  --wrap: 1120px;
+  --gutter: clamp(16px, 4vw, 32px);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 88px; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 var(--text-body)/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+img, svg { display: block; max-width: 100%; }
+a { color: inherit; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+code, kbd, pre { font-family: var(--mono); }
+:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 3px; border-radius: 6px; }
+::selection { background: rgba(92, 184, 255, 0.32); }
+
+.wrap { width: 100%; max-width: calc(var(--wrap) + var(--gutter) * 2); margin-inline: auto; padding-inline: var(--gutter); }
+.skip { position: absolute; left: 16px; top: -64px; z-index: 30; padding: 10px 16px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+.skip:focus { top: 12px; }
+
+/* Header */
+.top {
+  position: fixed; inset: 0 0 auto 0; z-index: 20;
+  border-bottom: 1px solid transparent;
+  transition: background-color 200ms var(--ease), border-color 200ms var(--ease);
+}
+.top.scrolled { background: rgba(5, 8, 12, 0.82); border-bottom-color: var(--line); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.top .wrap { display: flex; align-items: center; gap: 28px; height: 66px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; font: 700 1.1875rem/1 var(--display); letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
+.brand svg { width: 26px; height: 26px; }
+.top nav { display: flex; gap: 26px; margin-left: 12px; }
+.top nav a { color: var(--soft); text-decoration: none; font-size: var(--text-sm); white-space: nowrap; transition: color 160ms var(--ease); }
+.top nav a:hover { color: var(--text); }
+.top .btn { margin-left: auto; }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  padding: 14px 24px; border-radius: 10px; border: 1px solid var(--accent);
+  background: var(--accent); color: var(--accent-ink);
+  font: 600 var(--text-body)/1.2 var(--sans); text-decoration: none; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 0 28px rgba(92, 184, 255, 0.28);
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+.btn:hover { background: var(--accent-hi); border-color: var(--accent-hi); box-shadow: 0 0 36px rgba(92, 184, 255, 0.42); }
+.btn:active { transform: translateY(1px); }
+.btn svg { width: 18px; height: 18px; flex: none; }
+.btn.small { padding: 9px 15px; border-radius: 8px; font-size: var(--text-sm); }
+.btn.ghost { background: rgba(255, 255, 255, 0.04); border-color: var(--line-strong); color: var(--text); box-shadow: none; }
+.btn.ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(160, 190, 220, 0.42); }
+.link { color: var(--soft); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; transition: color 160ms var(--ease), text-decoration-color 160ms var(--ease); }
+.link:hover { color: var(--text); text-decoration-color: var(--accent); }
+
+/* Shared section furniture */
+.sec { padding: clamp(60px, 8vw, 104px) 0; position: relative; }
+.eyebrow { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; color: var(--accent); font: 600 var(--text-sm)/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; }
+.eyebrow::before { content: ""; width: 26px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--amber), var(--accent)); }
+h2 { font: 800 var(--text-heading)/1.1 var(--display); letter-spacing: -0.03em; text-wrap: balance; }
+h3 { font: 700 var(--text-body)/1.3 var(--display); letter-spacing: -0.01em; }
+.lede { margin-top: 18px; max-width: 58ch; color: var(--soft); }
+.note { color: var(--muted); font: 400 var(--text-sm)/1.5 var(--mono); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+code.inline { padding: 2px 7px; border-radius: 6px; background: rgba(160, 190, 220, 0.1); color: var(--text); font-size: var(--text-sm); }
+
+/* Hero */
+.hero { position: relative; padding: clamp(128px, 17vh, 176px) 0 0; text-align: center; isolation: isolate; }
+.hero::before {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 900px; z-index: -2;
+  background:
+    radial-gradient(60% 46% at 22% 0%, rgba(92, 184, 255, 0.2), transparent 70%),
+    radial-gradient(52% 40% at 80% 4%, rgba(210, 168, 255, 0.15), transparent 70%),
+    radial-gradient(40% 34% at 52% 0%, rgba(126, 231, 135, 0.08), transparent 70%);
+}
+.hero h1 {
+  font: 800 clamp(3rem, 1rem + 8.4vw, 7rem)/0.98 var(--display);
+  letter-spacing: -0.045em; text-wrap: balance;
+  max-width: 13ch; margin-inline: auto;
+}
+.grad { background: linear-gradient(100deg, var(--green) 0%, var(--accent) 48%, var(--violet) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero .sub { margin: 28px auto 0; max-width: 46ch; color: var(--soft); font-size: clamp(1.0625rem, 0.9rem + 0.6vw, 1.25rem); line-height: 1.55; text-wrap: pretty; }
+.hero .cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px 26px; margin-top: 36px; }
+.hero .facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin-top: 22px; }
+.hero .facts li + li::before { content: "·"; margin-right: 12px; color: var(--line-strong); }
+
+/* Activity skyline: one bar per day, rising behind the stage. */
+.skyline { position: absolute; left: 0; right: 0; top: 0; height: var(--skyline-h, 620px); z-index: -1; pointer-events: none; overflow: hidden;
+  -webkit-mask-image: radial-gradient(120% 100% at 50% 100%, #000 30%, transparent 78%); mask-image: radial-gradient(120% 100% at 50% 100%, #000 30%, transparent 78%); }
+.skyline svg { position: absolute; inset: auto 0 0 0; width: 100%; height: 100%; }
+.skyline rect { transform-box: fill-box; transform-origin: 50% 100%; }
+.js .skyline rect { animation: rise 900ms var(--ease) both; animation-delay: calc(var(--i) * 9ms); }
+.js.settled .skyline rect { animation: none; }
+@keyframes rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+.stage { position: relative; margin-top: clamp(56px, 8vw, 96px); }
+.window { overflow: hidden; border-radius: 16px; border: 1px solid var(--line-strong); background: var(--panel-solid);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 40px 120px -20px rgba(0, 0, 0, 0.9), 0 0 90px -10px rgba(92, 184, 255, 0.22); }
+.chrome { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-bottom: 1px solid var(--line); background: rgba(255, 255, 255, 0.02); }
+.chrome i { width: 10px; height: 10px; border-radius: 50%; background: rgba(160, 190, 220, 0.2); }
+.chrome span { margin: 0 auto; transform: translateX(-27px); color: var(--muted); font: 400 var(--text-sm)/1 var(--mono); }
+.window img { width: 100%; height: auto; }
+.stage figcaption { margin-top: 14px; text-align: center; }
+
+/* Counts */
+.counts-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 28px; }
+.seg { display: inline-flex; padding: 4px; border-radius: 11px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.03); }
+.seg button { padding: 9px 16px; border: 0; border-radius: 8px; background: transparent; color: var(--soft); font: 600 var(--text-sm)/1.2 var(--sans); cursor: pointer; white-space: nowrap; transition: background-color 160ms var(--ease), color 160ms var(--ease); }
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { background: rgba(92, 184, 255, 0.16); color: var(--accent-hi); }
+.counts { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 48px; border-top: 1px solid var(--line); }
+.count { position: relative; display: flex; flex-direction: column; padding: 30px 28px 6px 0; }
+.count + .count { padding-left: 28px; border-left: 1px solid var(--line); }
+.count::before { content: ""; position: absolute; top: -1px; left: 0; width: 56px; height: 2px; background: var(--c); }
+.count + .count::before { left: 28px; }
+.count dd.num { order: -1; font: 800 clamp(2.75rem, 1.6rem + 3.6vw, 4.25rem)/1 var(--display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--c); }
+.count dt { margin-top: 12px; font: 700 var(--text-body)/1.3 var(--display); }
+.count dd.def { margin-top: 6px; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; max-width: 26ch; }
+.counts-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 32px; margin-top: 40px; }
+.counts-foot p:not(.note) { max-width: 62ch; color: var(--soft); }
+
+/* Accounts */
+.ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 48px; }
+.way { padding: 26px 26px 28px; }
+.way pre { margin: 0 0 20px; padding: 12px 14px; border-radius: 9px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); color: var(--accent-hi); font-size: var(--text-sm); line-height: 1.5; overflow-x: auto; white-space: pre; }
+.way p { margin-top: 8px; color: var(--soft); }
+.promises { display: flex; flex-wrap: wrap; gap: 10px 40px; margin-top: 32px; color: var(--soft); }
+.promises li { display: flex; align-items: center; gap: 10px; }
+.tick { flex: none; width: 18px; height: 18px; color: var(--green); }
+
+/* Pickup order */
+.split { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(32px, 6vw, 80px); align-items: center; }
+.pile { padding: 8px 0; }
+.pile-head { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 24px 16px; border-bottom: 1px solid var(--line); }
+.pile-head strong { font: 700 var(--text-body)/1.2 var(--display); }
+.zone { display: grid; grid-template-columns: 4px 1fr auto; gap: 0 16px; align-items: center; padding: 13px 24px; }
+.zone + .zone { border-top: 1px solid var(--line); }
+.zone i { grid-row: span 2; align-self: stretch; border-radius: 4px; background: var(--c); }
+.zone b { font: 600 var(--text-body)/1.3 var(--sans); }
+.zone span { grid-column: 2; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; }
+.zone em { grid-row: 1 / span 2; grid-column: 3; font: 700 var(--text-body)/1 var(--mono); font-style: normal; font-variant-numeric: tabular-nums; color: var(--c); }
+.pile > .note { padding: 14px 24px 8px; border-top: 1px solid var(--line); }
+.points { display: grid; gap: 14px; margin-top: 28px; color: var(--soft); }
+.points li { display: grid; grid-template-columns: 18px 1fr; gap: 12px; align-items: start; }
+.points .tick { margin-top: 5px; }
+.points b { color: var(--text); font-weight: 600; }
+
+/* Fork */
+.fork-head { text-align: center; }
+.fork-head h2 { font-size: clamp(2.25rem, 1rem + 5vw, 4.25rem); letter-spacing: -0.04em; line-height: 1.02; }
+.fork-head .lede { margin-inline: auto; }
+.fork-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 16px; margin-top: 56px; align-items: stretch; }
+.term { overflow: hidden; display: flex; flex-direction: column; }
+.term .chrome span { transform: translateX(-27px); }
+.term pre { flex: 1; margin: 0; padding: 22px 24px 26px; font-size: var(--text-sm); line-height: 1.95; overflow-x: auto; color: var(--text); }
+.term .p { color: var(--accent); user-select: none; }
+.term .c { color: var(--muted); }
+.term .ok { color: var(--green); }
+.caret { display: inline-block; width: 8px; height: 1.1em; vertical-align: text-bottom; background: var(--text); }
+.yours { padding: 30px 30px 32px; display: flex; flex-direction: column; }
+.yours .points { margin-top: 0; }
+.yours .meta { margin-top: 26px; }
+.yours .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; margin-top: 22px; }
+
+/* Run */
+.run { text-align: center; }
+.run::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(50% 60% at 50% 100%, rgba(92, 184, 255, 0.13), transparent 70%); }
+.run h2 { font-size: clamp(2.25rem, 1rem + 5vw, 4.25rem); letter-spacing: -0.04em; line-height: 1.02; }
+.run .lede { margin-inline: auto; }
+.cmd { overflow: hidden; max-width: 640px; margin: 44px auto 0; text-align: left; }
+.cmd-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px 10px 24px; border-bottom: 1px solid var(--line); background: rgba(255, 255, 255, 0.02); }
+.cmd pre { margin: 0; padding: 20px 24px 22px; font-size: var(--text-sm); line-height: 1.95; overflow-x: auto; }
+.run .after { margin: 22px auto 0; max-width: 60ch; color: var(--soft); }
+.run .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 24px; margin-top: 32px; align-items: center; }
+
+/* Footer */
+footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--muted); font-size: var(--text-sm); }
+footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 32px; }
+footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+footer a { color: var(--soft); text-decoration: none; transition: color 160ms var(--ease); }
+footer a:hover { color: var(--text); }
+
+/* Reveal on scroll. Content is visible without JS; the hidden state only applies once JS is running. */
+.js .reveal { opacity: 0; transform: translateY(18px); transition: opacity 600ms var(--ease), transform 600ms var(--ease); }
+.js .reveal.in { opacity: 1; transform: none; }
+
+@media (max-width: 900px) {
+  .top nav { display: none; }
+  .counts { grid-template-columns: repeat(2, 1fr); }
+  .count:nth-child(3) { padding-left: 0; border-left: 0; }
+  .count:nth-child(3)::before { left: 0; }
+  .count:nth-child(n + 3) { border-top: 1px solid var(--line); margin-top: 26px; }
+  .count:nth-child(n + 3)::before { top: -1px; }
+  .ways, .split, .fork-grid { grid-template-columns: minmax(0, 1fr); }
+  .split { gap: 44px; }
+  .split .copy-col { order: -1; }
+}
+@media (max-width: 700px) {
+  /* A 1600px screenshot is unreadable at phone width, so show its top-left corner at twice the scale. */
+  .window img { aspect-ratio: 4 / 5; object-fit: cover; object-position: 0 0; }
+}
+@media (max-width: 520px) {
+  .hero .facts { flex-direction: column; align-items: center; }
+  .hero .facts li + li::before { content: none; }
+  .hero .cta .btn, .run .cta .btn, .yours .cta .btn { width: 100%; }
+  .count { padding-right: 16px; }
+  .count + .count { padding-left: 16px; }
+  .count + .count::before { left: 16px; }
+  .count:nth-child(3) { padding-left: 0; }
+  .count:nth-child(3)::before { left: 0; }
+  .zone, .pile-head, .pile > .note { padding-inline: 18px; }
+  .yours, .way { padding-inline: 22px; }
+  .chrome span { transform: none; margin-left: auto; margin-right: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .js .reveal { opacity: 1; transform: none; transition: none; }
+  .js .skyline rect { animation: none; }
+  .btn, .top, .seg button { transition: none; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="#main" aria-label="GitHub Dashboard, back to top">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7ee787"/><stop offset=".55" stop-color="#58a6ff"/><stop offset="1" stop-color="#d2a8ff"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="#0d1117"/><rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="url(#lg)" stroke-width="3"/><rect x="12" y="34" width="8" height="18" rx="2" fill="#3987e5"/><rect x="23" y="22" width="8" height="30" rx="2" fill="#d95926"/><rect x="34" y="40" width="8" height="12" rx="2" fill="#199e70"/><rect x="45" y="28" width="8" height="24" rx="2" fill="#c98500"/></svg>
+      GitHub Dashboard
+    </a>
+    <nav aria-label="Sections">
+      <a href="#counts">What it counts</a>
+      <a href="#account">Sign-in</a>
+      <a href="#pickup">Pickup order</a>
+      <a href="#fork">Fork it</a>
+      <a href="https://github.com/adamofmoore/github-dashboard">Source</a>
+    </nav>
+    <a class="btn small" href="#run">Run it</a>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero">
+  <div class="skyline" id="skyline" aria-hidden="true"></div>
+  <div class="wrap">
+    <h1>Count what you <span class="grad">shipped.</span></h1>
+    <p class="sub">A local dashboard of your own GitHub activity: assigned issues, open pull requests, and what you opened, merged and closed each day.</p>
+    <div class="cta">
+      <a class="btn" href="#run">Run it locally</a>
+      <a class="link" href="#fork">Or fork it and make it yours</a>
+    </div>
+    <ul class="note facts"><li>Free and open source</li><li>Runs on localhost</li><li>No dependencies to install</li></ul>
+
+    <figure class="stage" id="stage">
+      <div class="window">
+        <div class="chrome" aria-hidden="true"><i></i><i></i><i></i><span>localhost:4747</span></div>
+        <img src="screenshot.png" width="1600" height="1000" alt="The dashboard in dark mode: tiles for Today, Yesterday, Last 7 days and Last 30 days, each with pull requests merged and opened and issues opened and closed, above a list of assigned issues and a list of pull requests with their review status." fetchpriority="high">
+      </div>
+      <figcaption class="note">Sample data from demo mode. Yours shows your own account.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="sec" id="counts">
+  <div class="wrap">
+    <div class="counts-head reveal">
+      <div>
+        <p class="eyebrow">What it counts</p>
+        <h2>Four numbers a day.</h2>
+        <p class="lede">Midnight to midnight in your own time zone, with a per-day average and how today compares to yesterday.</p>
+      </div>
+      <div class="seg" role="group" aria-label="Sample window">
+        <button type="button" data-win="today" aria-pressed="false">Today</button>
+        <button type="button" data-win="7d" aria-pressed="true">Last 7 days</button>
+        <button type="button" data-win="30d" aria-pressed="false">Last 30 days</button>
+      </div>
+    </div>
+
+    <dl class="counts reveal" id="countGrid">
+      <div class="count" style="--c: var(--s1)"><dt>PRs merged</dt><dd class="num" data-k="merged">67</dd><dd class="def">Pull requests you wrote that merged that day.</dd></div>
+      <div class="count" style="--c: var(--s2)"><dt>PRs opened</dt><dd class="num" data-k="opened">76</dd><dd class="def">Pull requests you opened that day.</dd></div>
+      <div class="count" style="--c: var(--s3)"><dt>Issues opened</dt><dd class="num" data-k="issuesOpened">33</dd><dd class="def">Issues you created that day.</dd></div>
+      <div class="count" style="--c: var(--s4)"><dt>Issues closed</dt><dd class="num" data-k="issuesClosed">48</dd><dd class="def">Issues assigned to you that closed that day.</dd></div>
+    </dl>
+
+    <div class="counts-foot reveal">
+      <p>Tick <b>Normalize for work week</b> and the averages divide by work days only. The work week is Monday to Thursday, because that's mine. Yours is one line in a fork.</p>
+      <p class="note">Sample data.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="account">
+  <div class="wrap">
+    <div class="reveal">
+      <p class="eyebrow">Sign-in</p>
+      <h2>Bring your own account.</h2>
+      <p class="lede">There is no hosted service and nothing to sign up for. The server runs on your machine and asks GitHub for your activity with a token you already have.</p>
+    </div>
+
+    <div class="ways reveal">
+      <article class="way panel">
+        <pre><code>gh auth token</code></pre>
+        <h3>GitHub CLI</h3>
+        <p>Already signed in with <code class="inline">gh</code>? You're signed in here too. Nothing to set up.</p>
+      </article>
+      <article class="way panel">
+        <pre><code>repo + read:org</code></pre>
+        <h3>Pasted token</h3>
+        <p>Create a classic personal access token with those two scopes and paste it on the sign-in screen.</p>
+      </article>
+      <article class="way panel">
+        <pre><code>GITHUB_CLIENT_ID=…</code></pre>
+        <h3>Sign in with GitHub</h3>
+        <p>Add your own OAuth app's client id for one-click device-flow sign-in. No client secret needed.</p>
+      </article>
+    </div>
+
+    <ul class="promises reveal">
+      <li><svg class="tick" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>Tokens stay in a gitignored folder on your machine.</li>
+      <li><svg class="tick" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>Share it on your network and everyone sees their own numbers.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="pickup">
+  <div class="wrap split">
+    <div class="pile panel reveal" role="img" aria-label="Illustration of the pickup order: seven zones from Flagged high priority at the top to Plans and features at the bottom, each with a count of open issues.">
+      <div class="pile-head" aria-hidden="true"><strong>Pickup order</strong><span class="note">14 open</span></div>
+      <div aria-hidden="true">
+        <div class="zone" style="--c:#d2a8ff"><i></i><b>Flagged high priority</b><em>1</em><span>Labelled high priority on GitHub.</span></div>
+        <div class="zone" style="--c:#f0616a"><i></i><b>Critical</b><em>1</em><span>A user hits it, the team is blocked, or a secret is exposed.</span></div>
+        <div class="zone" style="--c:#eb9245"><i></i><b>Broken instruments</b><em>2</em><span>Gates, tests and tools that report the wrong thing.</span></div>
+        <div class="zone" style="--c:#cfae3a"><i></i><b>Correctness debt</b><em>5</em><span>Real defects with a bounded blast radius.</span></div>
+        <div class="zone" style="--c:#4cba85"><i></i><b>Accessibility</b><em>1</em><span>Keyboard, focus and screen-reader work.</span></div>
+        <div class="zone" style="--c:#6a9fe0"><i></i><b>Decisions and cleanup</b><em>3</em><span>Policy calls, sequencing waits and dead code.</span></div>
+        <div class="zone" style="--c:#9aa4b2"><i></i><b>Plans and features</b><em>1</em><span>Nothing is broken. Pick these up when the pile is quiet.</span></div>
+      </div>
+      <p class="note" aria-hidden="true">Illustration. Counts are sample data.</p>
+    </div>
+
+    <div class="copy-col reveal">
+      <p class="eyebrow">Pickup order</p>
+      <h2>Know what to pick up next.</h2>
+      <p class="lede">Every open issue assigned to you is sorted into a zone, so the top of the list is the thing that hurts most to leave.</p>
+      <ul class="points">
+        <li><svg class="tick" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span><b>Reads what's already there.</b> Labels first, then the title, then the first line of the body.</span></li>
+        <li><svg class="tick" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span><b>Your priority label wins.</b> Anything flagged high priority sits above the rest until the label comes off.</span></li>
+        <li><svg class="tick" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span><b>Shows work already moving.</b> An issue with an open linked pull request is marked in flight.</span></li>
+        <li><svg class="tick" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span><b>Rules you can read.</b> One plain file, pinned by tests, with no model guessing.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="fork">
+  <div class="wrap">
+    <div class="fork-head reveal">
+      <h2>Don't like something? <span class="grad">Fork it.</span></h2>
+      <p class="lede">This is a personal dashboard, so the repo takes no issues and no pull requests. That isn't a brush-off. A fork is your own copy, and you can do whatever you want with it.</p>
+    </div>
+
+    <div class="fork-grid reveal">
+      <div class="term panel">
+        <div class="chrome" aria-hidden="true"><i></i><i></i><i></i><span>~/code</span></div>
+        <pre><code><span class="p">$</span> gh repo fork adamofmoore/github-dashboard --clone
+<span class="c"># a copy under your own name, cloned to this machine</span>
+<span class="p">$</span> cd github-dashboard
+<span class="p">$</span> node --test "test/*.test.js"
+<span class="c"># the rules are pinned by tests, so you can see what you changed</span>
+<span class="p">$</span> ./start.sh
+<span class="ok">✓</span> <span class="c">opens</span> http://localhost:4747
+<span class="p">$</span> <span class="caret" aria-hidden="true"></span></code></pre>
+      </div>
+
+      <div class="yours panel">
+        <ul class="points">
+          <li><svg class="tick" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span><b>Change what counts.</b> Redefine opened, merged and closed, or add a number of your own.</span></li>
+          <li><svg class="tick" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span><b>Rewrite the pickup order.</b> Your zones, your labels, your idea of urgent.</span></li>
+          <li><svg class="tick" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span><b>Set your own week.</b> Five days, four days, weekends. It's your calendar.</span></li>
+          <li><svg class="tick" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span><b>Ship your own build.</b> Rename it, restyle it, run it for your team or publish it as yours.</span></li>
+        </ul>
+        <p class="note meta">MIT licensed. Keep the license notice and the rest is up to you.</p>
+        <div class="cta">
+          <a class="btn" href="https://github.com/adamofmoore/github-dashboard/fork">
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 5.372v.878c0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75v-.878a2.25 2.25 0 1 1 1.5 0v.878a2.25 2.25 0 0 1-2.25 2.25h-1.5v2.128a2.251 2.251 0 1 1-1.5 0V8.5h-1.5A2.25 2.25 0 0 1 3.5 6.25v-.878a2.25 2.25 0 1 1 1.5 0ZM5 3.25a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Zm6.75.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm-3 8.75a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Z"/></svg>
+            Fork on GitHub
+          </a>
+          <a class="link" href="https://github.com/adamofmoore/github-dashboard">Browse the source</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec run" id="run">
+  <div class="wrap">
+    <div class="reveal">
+      <h2>Clone it. Start it. Count.</h2>
+      <p class="lede">Three lines and it opens in your browser.</p>
+    </div>
+    <div class="cmd panel reveal">
+      <div class="cmd-bar">
+        <span class="note">Terminal</span>
+        <button class="btn ghost small" type="button" id="copyBtn" aria-live="polite">Copy</button>
+      </div>
+      <pre><code id="runCmd">git clone https://github.com/adamofmoore/github-dashboard
+cd github-dashboard
+./start.sh</code></pre>
+    </div>
+    <p class="after reveal">Needs Node 22.12 or newer. Built and tested on a Mac. Want a look before you connect an account? <code class="inline">DEMO=1 ./start.sh</code> serves sample data and never contacts GitHub.</p>
+    <div class="cta reveal">
+      <a class="btn" href="https://github.com/adamofmoore/github-dashboard">Get the code on GitHub</a>
+      <a class="link" href="https://github.com/adamofmoore/github-dashboard#readme">Read the setup notes</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>© 2026 Adam Moore · MIT licensed · An independent project, not affiliated with GitHub, Inc.</p>
+    <nav aria-label="Footer">
+      <a href="https://github.com/adamofmoore/github-dashboard">GitHub</a>
+      <a href="https://github.com/adamofmoore/github-dashboard/fork">Fork</a>
+      <a href="https://github.com/adamofmoore/github-dashboard/blob/main/LICENSE">License</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  root.classList.add("js");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Header gains a surface once the page scrolls under it.
+  const top = document.getElementById("top");
+  const onScroll = () => top.classList.toggle("scrolled", scrollY > 12);
+  addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+
+  // Sections fade up once as they enter the viewport.
+  const reveals = document.querySelectorAll(".reveal");
+  if (reduced || !("IntersectionObserver" in window)) {
+    reveals.forEach((el) => el.classList.add("in"));
+  } else {
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+    reveals.forEach((el) => io.observe(el));
+  }
+
+  // Sample numbers in the shape demo mode produces. The screenshot above is re-rendered
+  // from dated demo data, so the two are not kept in step. The 7d row is the markup's
+  // starting value.
+  const SAMPLE = {
+    today: { merged: 17, opened: 19, issuesOpened: 8, issuesClosed: 13 },
+    "7d": { merged: 67, opened: 76, issuesOpened: 33, issuesClosed: 48 },
+    "30d": { merged: 293, opened: 333, issuesOpened: 144, issuesClosed: 211 },
+  };
+  const nums = document.querySelectorAll("#countGrid .num");
+  const segButtons = document.querySelectorAll(".seg button");
+  const showWindow = (win, animate) => {
+    segButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.win === win)));
+    nums.forEach((el) => {
+      const to = SAMPLE[win][el.dataset.k];
+      const from = Number(el.textContent) || 0;
+      // Taking a new token cancels any count-up still running on this number.
+      const run = el._run = Symbol();
+      if (!animate || reduced || from === to) { el.textContent = to; return; }
+      const start = performance.now(), dur = 420;
+      const tick = (now) => {
+        if (el._run !== run) return;
+        const t = Math.min(1, (now - start) / dur), eased = 1 - Math.pow(1 - t, 3);
+        el.textContent = Math.round(from + (to - from) * eased);
+        if (t < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  };
+  segButtons.forEach((b) => b.addEventListener("click", () => showWindow(b.dataset.win, true)));
+
+  // Copy the run commands.
+  const copyBtn = document.getElementById("copyBtn");
+  copyBtn.addEventListener("click", async () => {
+    const text = document.getElementById("runCmd").textContent;
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch {
+      const sel = getSelection(), range = document.createRange();
+      range.selectNodeContents(document.getElementById("runCmd"));
+      sel.removeAllRanges(); sel.addRange(range);
+    }
+    copyBtn.textContent = ok ? "Copied" : "Selected, press copy";
+    clearTimeout(copyBtn._t);
+    copyBtn._t = setTimeout(() => { copyBtn.textContent = "Copy"; }, 2200);
+  });
+
+  // Skyline: one bar per day behind the hero. Monday to Thursday stand tall and the
+  // long weekend sits near zero, the same shape the dashboard's own chart takes.
+  const sky = document.getElementById("skyline"), stage = document.getElementById("stage");
+  const SERIES = ["#4c97f0", "#ee6c35", "#25b583", "#e09a12"];
+  let seed = 4747;
+  const rand = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const DAYS = 84, heights = [];
+  for (let d = 0; d < DAYS; d++) {
+    const dow = d % 7, work = dow < 4;
+    heights.push(work ? 0.34 + rand() * 0.66 : rand() * 0.07 + 0.015);
+  }
+  const drawSkyline = () => {
+    const w = sky.clientWidth, h = Math.round(stage.offsetTop + 60);
+    sky.style.setProperty("--skyline-h", h + "px");
+    const slot = w / DAYS, bar = Math.max(3, slot * 0.46), maxH = Math.min(h * 0.6, 400);
+    // The centred copy needs a clearing: bars under it stay below the last line of text
+    // and only reach full height out past the copy's edges.
+    const clearHalf = Math.min(0.5, 330 / w), lowH = 96;
+    let rects = "";
+    heights.forEach((v, i) => {
+      const off = Math.abs((i + 0.5) / DAYS - 0.5);
+      const edge = Math.min(1, Math.max(0, (off - clearHalf) / 0.12));
+      const cap = lowH + (maxH - lowH) * edge * edge * (3 - 2 * edge);
+      const bh = Math.max(2, v * cap), x = i * slot + (slot - bar) / 2;
+      rects += `<rect style="--i:${i}" x="${x.toFixed(1)}" y="${(h - bh).toFixed(1)}" width="${bar.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${SERIES[i % 4]}" opacity="${v > 0.3 ? 0.5 : 0.3}"/>`;
+    });
+    sky.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${rects}</svg>`;
+  };
+  drawSkyline();
+  let lastW = innerWidth, raf = 0;
+  addEventListener("resize", () => {
+    if (innerWidth === lastW) return;
+    lastW = innerWidth;
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => { root.classList.add("settled"); drawSkyline(); });
+  });
+})();
+</script>
+</body>
+</html>
