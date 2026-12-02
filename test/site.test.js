@@ -45,6 +45,15 @@ test("the four counts start on the Last 7 days sample the toggle returns to", ()
   assert.deepEqual(shown, { merged: Number(row[1]), opened: Number(row[2]), issuesOpened: Number(row[3]), issuesClosed: Number(row[4]) });
 });
 
+test("no block that waits to be scrolled into view is clipped itself", () => {
+  // IntersectionObserver never reports a fully clipped element, so a clip-path on a .reveal
+  // block would leave it hidden for good. The clip belongs on a child of the observed block.
+  const css = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
+  const clipped = [...css.matchAll(/([^{}]+)\{[^{}]*clip-path:\s*inset\([^)]*100%[^{}]*\}/g)].map((m) => m[1].trim());
+  assert.ok(clipped.length > 0, "expected some clip-path entrances");
+  for (const sel of clipped) assert.doesNotMatch(sel, /\.reveal\s*$/, `${sel} clips an observed block`);
+});
+
 test("the page's favicon is the app's favicon", () => {
   assert.equal(read("docs/favicon.svg"), read("public/favicon.svg"));
 });

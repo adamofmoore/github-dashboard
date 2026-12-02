@@ -81,10 +81,8 @@ code, kbd, pre { font-family: var(--mono); }
 .top .wrap { display: flex; align-items: center; gap: 28px; height: 66px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font: 700 1.1875rem/1 var(--display); letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
 .brand svg { width: 26px; height: 26px; }
-.top nav { display: flex; gap: 26px; margin-left: 12px; }
+.top nav { display: flex; gap: 26px; margin-left: auto; }
 .top nav a { color: var(--soft); text-decoration: none; font-size: var(--text-sm); white-space: nowrap; transition: color 160ms var(--ease); }
-.top nav a:hover { color: var(--text); }
-.top .btn { margin-left: auto; }
 
 /* Buttons */
 .btn {
@@ -95,14 +93,11 @@ code, kbd, pre { font-family: var(--mono); }
   box-shadow: 0 0 28px rgba(92, 184, 255, 0.28);
   transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease), box-shadow 160ms var(--ease);
 }
-.btn:hover { background: var(--accent-hi); border-color: var(--accent-hi); box-shadow: 0 0 36px rgba(92, 184, 255, 0.42); }
-.btn:active { transform: translateY(1px); }
+.btn:active { transform: scale(0.97); }
 .btn svg { width: 18px; height: 18px; flex: none; }
 .btn.small { padding: 9px 15px; border-radius: 8px; font-size: var(--text-sm); }
 .btn.ghost { background: rgba(255, 255, 255, 0.04); border-color: var(--line-strong); color: var(--text); box-shadow: none; }
-.btn.ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(160, 190, 220, 0.42); }
 .link { color: var(--soft); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; transition: color 160ms var(--ease), text-decoration-color 160ms var(--ease); }
-.link:hover { color: var(--text); text-decoration-color: var(--accent); }
 
 /* Shared section furniture */
 .sec { padding: clamp(60px, 8vw, 104px) 0; position: relative; }
@@ -140,8 +135,8 @@ code.inline { padding: 2px 7px; border-radius: 6px; background: rgba(160, 190, 2
   -webkit-mask-image: radial-gradient(120% 100% at 50% 100%, #000 30%, transparent 78%); mask-image: radial-gradient(120% 100% at 50% 100%, #000 30%, transparent 78%); }
 .skyline svg { position: absolute; inset: auto 0 0 0; width: 100%; height: 100%; }
 .skyline rect { transform-box: fill-box; transform-origin: 50% 100%; }
-.js .skyline rect { animation: rise 900ms var(--ease) both; animation-delay: calc(var(--i) * 9ms); }
-.js.settled .skyline rect { animation: none; }
+.motion .skyline rect { animation: rise 900ms var(--ease) both; animation-delay: calc(var(--i) * 9ms); }
+.motion.settled .skyline rect { animation: none; }
 @keyframes rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 
 .stage { position: relative; margin-top: clamp(56px, 8vw, 96px); }
@@ -156,8 +151,8 @@ code.inline { padding: 2px 7px; border-radius: 6px; background: rgba(160, 190, 2
 /* Counts */
 .counts-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 28px; }
 .seg { display: inline-flex; padding: 4px; border-radius: 11px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.03); }
-.seg button { padding: 9px 16px; border: 0; border-radius: 8px; background: transparent; color: var(--soft); font: 600 var(--text-sm)/1.2 var(--sans); cursor: pointer; white-space: nowrap; transition: background-color 160ms var(--ease), color 160ms var(--ease); }
-.seg button:hover { color: var(--text); }
+.seg button { padding: 9px 16px; border: 0; border-radius: 8px; background: transparent; color: var(--soft); font: 600 var(--text-sm)/1.2 var(--sans); cursor: pointer; white-space: nowrap; transition: background-color 160ms var(--ease), color 160ms var(--ease), transform 160ms var(--ease); }
+.seg button:active { transform: scale(0.97); }
 .seg button[aria-pressed="true"] { background: rgba(92, 184, 255, 0.16); color: var(--accent-hi); }
 .counts { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 48px; border-top: 1px solid var(--line); }
 .count { position: relative; display: flex; flex-direction: column; padding: 30px 28px 6px 0; }
@@ -204,6 +199,8 @@ code.inline { padding: 2px 7px; border-radius: 6px; background: rgba(160, 190, 2
 .term { overflow: hidden; display: flex; flex-direction: column; }
 .term .chrome span { transform: translateX(-27px); }
 .term pre { flex: 1; margin: 0; padding: 22px 24px 26px; font-size: var(--text-sm); line-height: 1.95; overflow-x: auto; color: var(--text); }
+.term pre code { display: block; white-space: normal; }
+.term .ln { display: block; width: max-content; min-width: 100%; white-space: pre; }
 .term .p { color: var(--accent); user-select: none; }
 .term .c { color: var(--muted); }
 .term .ok { color: var(--green); }
@@ -229,14 +226,80 @@ footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--m
 footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 32px; }
 footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 footer a { color: var(--soft); text-decoration: none; transition: color 160ms var(--ease); }
-footer a:hover { color: var(--text); }
 
 /* Reveal on scroll. Content is visible without JS; the hidden state only applies once JS is running. */
-.js .reveal { opacity: 0; transform: translateY(18px); transition: opacity 600ms var(--ease), transform 600ms var(--ease); }
-.js .reveal.in { opacity: 1; transform: none; }
+/* Entrances. Everything is visible by default; these hidden states exist only under .motion,
+   which the script adds when it can observe scrolling and the visitor has not asked for less motion.
+   Each block comes in once, the first time it scrolls into view. --n is an item's place in its group. */
+.count:nth-child(2), .way:nth-child(2), .zone:nth-child(2), .points li:nth-child(2) { --n: 1; }
+.count:nth-child(3), .way:nth-child(3), .zone:nth-child(3), .points li:nth-child(3) { --n: 2; }
+.count:nth-child(4), .zone:nth-child(4), .points li:nth-child(4) { --n: 3; }
+.zone:nth-child(5) { --n: 4; }
+.zone:nth-child(6) { --n: 5; }
+.zone:nth-child(7) { --n: 6; }
+
+.motion .reveal { opacity: 0; transform: translateY(12px); transition: opacity 480ms var(--ease), transform 480ms var(--ease); }
+.motion .reveal.in { opacity: 1; transform: none; }
+
+/* Hero: the window settles into place on load. */
+.motion .stage .window { animation: stage-in 900ms var(--ease) 120ms both; }
+@keyframes stage-in { from { opacity: 0; transform: translateY(28px) scale(0.985); } }
+
+/* Section labels draw their rule; headline phrases arrive one after another. */
+.motion .reveal .eyebrow::before { transform: scaleX(0); transform-origin: 0 50%; transition: transform 600ms var(--ease) 160ms; }
+.motion .reveal.in .eyebrow::before { transform: none; }
+.motion .reveal .ph { opacity: 0; transition: opacity 700ms var(--ease); transition-delay: calc(var(--p, 0) * 180ms + 80ms); }
+.motion .reveal.in .ph { opacity: 1; }
+
+/* Counts: each accent rule draws, then its number counts up underneath. */
+.motion .counts.reveal { opacity: 1; transform: none; }
+.motion .counts .count::before { transform: scaleX(0); transform-origin: 0 50%; transition: transform 700ms var(--ease); transition-delay: calc(var(--n, 0) * 90ms + 80ms); }
+.motion .counts .count > * { opacity: 0; transform: translateY(10px); transition: opacity 440ms var(--ease), transform 440ms var(--ease); transition-delay: calc(var(--n, 0) * 90ms + 140ms); }
+.motion .counts.in .count::before, .motion .counts.in .count > * { opacity: 1; transform: none; }
+
+/* Sign-in: cards step in, then each command types itself. */
+.motion .ways.reveal { opacity: 1; transform: none; }
+.motion .ways .way { opacity: 0; transform: translateY(16px); transition: opacity 480ms var(--ease), transform 480ms var(--ease); transition-delay: calc(var(--n, 0) * 80ms); }
+.motion .ways .way pre code { display: inline-block; clip-path: inset(0 100% 0 0); transition: clip-path 560ms steps(16, end); transition-delay: calc(var(--n, 0) * 80ms + 340ms); }
+.motion .ways.in .way { opacity: 1; transform: none; }
+.motion .ways.in .way pre code { clip-path: inset(0 -2% 0 0); }
+
+/* Pickup order: rows file in from the top of the pile down, each colour tick growing as it lands. */
+.motion .pile.reveal { transform: none; }
+.motion .pile .zone { opacity: 0; transform: translateX(-14px); transition: opacity 420ms var(--ease), transform 420ms var(--ease); transition-delay: calc(var(--n, 0) * 55ms + 120ms); }
+.motion .pile .zone i { transform: scaleY(0); transform-origin: 50% 0; transition: transform 480ms var(--ease); transition-delay: calc(var(--n, 0) * 55ms + 260ms); }
+.motion .pile.in .zone, .motion .pile.in .zone i { opacity: 1; transform: none; }
+.motion .reveal .points li { opacity: 0; transform: translateX(-8px); transition: opacity 420ms var(--ease), transform 420ms var(--ease); transition-delay: calc(var(--n, 0) * 70ms + 200ms); }
+.motion .reveal.in .points li { opacity: 1; transform: none; }
+
+/* Fork: the two panels step in and the terminal types line by line. */
+.motion .fork-grid.reveal { opacity: 1; transform: none; }
+.motion .fork-grid > * { opacity: 0; transform: translateY(16px); transition: opacity 480ms var(--ease), transform 480ms var(--ease); }
+.motion .fork-grid > .yours { transition-delay: 110ms; }
+.motion .fork-grid.in > * { opacity: 1; transform: none; }
+.motion .term .ln { clip-path: inset(0 100% 0 0); transition: clip-path 380ms steps(22, end); transition-delay: calc(var(--l, 0) * 180ms + 320ms); }
+.motion .fork-grid.in .term .ln { clip-path: inset(0 -2% 0 0); }
+
+/* Run: the command panel unrolls from its top edge. The clip sits on the panel and the
+   wrapper is what gets observed: a fully clipped element never counts as scrolled into view. */
+.motion .cmd-wrap.reveal { opacity: 1; transform: none; }
+.motion .cmd-wrap .cmd { clip-path: inset(0 0 100% 0 round 14px); transition: clip-path 800ms var(--ease) 120ms; }
+.motion .cmd-wrap.in .cmd { clip-path: inset(0 0 0 0 round 14px); }
+
+/* Hover only where there is a real pointer; a tap on a touch screen would leave these stuck on. */
+@media (hover: hover) and (pointer: fine) {
+  .top nav a:hover { color: var(--text); }
+  .btn:hover { background: var(--accent-hi); border-color: var(--accent-hi); box-shadow: 0 0 36px rgba(92, 184, 255, 0.42); }
+  .btn.ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(160, 190, 220, 0.42); }
+  .link:hover { color: var(--text); text-decoration-color: var(--accent); }
+  .seg button:hover { color: var(--text); }
+  footer a:hover { color: var(--text); }
+  .seg button[aria-pressed="true"]:hover { color: var(--accent-hi); }
+}
 
 @media (max-width: 900px) {
   .top nav { display: none; }
+  .top .btn { margin-left: auto; }
   .counts { grid-template-columns: repeat(2, 1fr); }
   .count:nth-child(3) { padding-left: 0; border-left: 0; }
   .count:nth-child(3)::before { left: 0; }
@@ -265,9 +328,13 @@ footer a:hover { color: var(--text); }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .js .reveal { opacity: 1; transform: none; transition: none; }
-  .js .skyline rect { animation: none; }
-  .btn, .top, .seg button { transition: none; }
+  /* Reduced motion keeps the fade and drops the movement. */
+  /* The script never adds .motion for these visitors; this covers the preference changing mid-visit. */
+  .motion .reveal, .motion .reveal *, .motion .reveal *::before, .motion .stage .window, .motion .skyline rect {
+    opacity: 1 !important; transform: none !important; clip-path: none !important; transition: none !important; animation: none !important;
+  }
+  .btn, .seg button { transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease); }
+  .btn:active, .seg button:active { transform: none; }
 }
 </style>
 </head>
@@ -409,21 +476,23 @@ footer a:hover { color: var(--text); }
 <section class="sec" id="fork">
   <div class="wrap">
     <div class="fork-head reveal">
-      <h2>Don't like something? <span class="grad">Fork it.</span></h2>
+      <h2><span class="ph">Don't like something?</span> <span class="ph grad" style="--p:1">Fork it.</span></h2>
       <p class="lede">This is a personal dashboard, so the repo takes no issues and no pull requests. That isn't a brush-off. A fork is your own copy, and you can do whatever you want with it.</p>
     </div>
 
     <div class="fork-grid reveal">
       <div class="term panel">
         <div class="chrome" aria-hidden="true"><i></i><i></i><i></i><span>~/code</span></div>
-        <pre><code><span class="p">$</span> gh repo fork adamofmoore/github-dashboard --clone
-<span class="c"># a copy under your own name, cloned to this machine</span>
-<span class="p">$</span> cd github-dashboard
-<span class="p">$</span> node --test "test/*.test.js"
-<span class="c"># the rules are pinned by tests, so you can see what you changed</span>
-<span class="p">$</span> ./start.sh
-<span class="ok">✓</span> <span class="c">opens</span> http://localhost:4747
-<span class="p">$</span> <span class="caret" aria-hidden="true"></span></code></pre>
+        <pre><code>
+          <span class="ln" style="--l:0"><span class="p">$</span> gh repo fork adamofmoore/github-dashboard --clone</span>
+          <span class="ln" style="--l:1"><span class="c"># a copy under your own name, cloned to this machine</span></span>
+          <span class="ln" style="--l:2"><span class="p">$</span> cd github-dashboard</span>
+          <span class="ln" style="--l:3"><span class="p">$</span> node --test "test/*.test.js"</span>
+          <span class="ln" style="--l:4"><span class="c"># the rules are pinned by tests, so you can see what you changed</span></span>
+          <span class="ln" style="--l:5"><span class="p">$</span> ./start.sh</span>
+          <span class="ln" style="--l:6"><span class="ok">✓</span> <span class="c">opens</span> http://localhost:4747</span>
+          <span class="ln" style="--l:7"><span class="p">$</span> <span class="caret" aria-hidden="true"></span></span>
+        </code></pre>
       </div>
 
       <div class="yours panel">
@@ -449,10 +518,10 @@ footer a:hover { color: var(--text); }
 <section class="sec run" id="run">
   <div class="wrap">
     <div class="reveal">
-      <h2>Clone it. Start it. Count.</h2>
+      <h2><span class="ph">Clone it.</span> <span class="ph" style="--p:1">Start it.</span> <span class="ph" style="--p:2">Count.</span></h2>
       <p class="lede">Three lines and it opens in your browser.</p>
     </div>
-    <div class="cmd panel reveal">
+    <div class="cmd-wrap reveal"><div class="cmd panel">
       <div class="cmd-bar">
         <span class="note">Terminal</span>
         <button class="btn ghost small" type="button" id="copyBtn" aria-live="polite">Copy</button>
@@ -460,7 +529,7 @@ footer a:hover { color: var(--text); }
       <pre><code id="runCmd">git clone https://github.com/adamofmoore/github-dashboard
 cd github-dashboard
 ./start.sh</code></pre>
-    </div>
+    </div></div>
     <p class="after reveal">Needs Node 22.12 or newer. Built and tested on a Mac. Want a look before you connect an account? <code class="inline">DEMO=1 ./start.sh</code> serves sample data and never contacts GitHub.</p>
     <div class="cta reveal">
       <a class="btn" href="https://github.com/adamofmoore/github-dashboard">Get the code on GitHub</a>
@@ -485,8 +554,10 @@ cd github-dashboard
 <script>
 (() => {
   const root = document.documentElement;
-  root.classList.add("js");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Entrances need both: a way to know when a block scrolls in, and a visitor who is fine with movement.
+  const motion = !reduced && "IntersectionObserver" in window;
+  if (motion) root.classList.add("motion");
 
   // Header gains a surface once the page scrolls under it.
   const top = document.getElementById("top");
@@ -494,14 +565,19 @@ cd github-dashboard
   addEventListener("scroll", onScroll, { passive: true });
   onScroll();
 
-  // Sections fade up once as they enter the viewport.
+  // Each block comes in once, the first time it scrolls into view.
   const reveals = document.querySelectorAll(".reveal");
-  if (reduced || !("IntersectionObserver" in window)) {
+  if (!motion) {
     reveals.forEach((el) => el.classList.add("in"));
   } else {
     const io = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
-    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        e.target.classList.add("in");
+        if (e.target.id === "countGrid") countIn();
+        io.unobserve(e.target);
+      }
+    }, { rootMargin: "0px 0px -10% 0px", threshold: 0.12 });
     reveals.forEach((el) => io.observe(el));
   }
 
@@ -515,25 +591,30 @@ cd github-dashboard
   };
   const nums = document.querySelectorAll("#countGrid .num");
   const segButtons = document.querySelectorAll(".seg button");
-  const showWindow = (win, animate) => {
-    segButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.win === win)));
-    nums.forEach((el) => {
-      const to = SAMPLE[win][el.dataset.k];
-      const from = Number(el.textContent) || 0;
-      // Taking a new token cancels any count-up still running on this number.
-      const run = el._run = Symbol();
-      if (!animate || reduced || from === to) { el.textContent = to; return; }
-      const start = performance.now(), dur = 420;
-      const tick = (now) => {
-        if (el._run !== run) return;
-        const t = Math.min(1, (now - start) / dur), eased = 1 - Math.pow(1 - t, 3);
-        el.textContent = Math.round(from + (to - from) * eased);
-        if (t < 1) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    });
+  // Count a number from what it shows now to its target. A newer call on the same
+  // element takes over, so quick toggling never leaves a stale count running.
+  const countTo = (el, to, dur, delay = 0) => {
+    const from = Number(el.textContent) || 0;
+    const run = el._run = Symbol();
+    if (reduced || from === to) { el.textContent = to; return; }
+    const start = performance.now() + delay;
+    const tick = (now) => {
+      if (el._run !== run) return;
+      const t = Math.min(1, Math.max(0, (now - start) / dur)), eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = Math.round(from + (to - from) * eased);
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   };
-  segButtons.forEach((b) => b.addEventListener("click", () => showWindow(b.dataset.win, true)));
+  let shownWindow = "7d";
+  const showWindow = (win) => {
+    shownWindow = win;
+    segButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.win === win)));
+    nums.forEach((el) => countTo(el, SAMPLE[win][el.dataset.k], 420));
+  };
+  // First time the counts scroll in: each number runs up from zero, left to right.
+  const countIn = () => nums.forEach((el, i) => { el.textContent = 0; countTo(el, SAMPLE[shownWindow][el.dataset.k], 900, 140 + i * 90); });
+  segButtons.forEach((b) => b.addEventListener("click", () => showWindow(b.dataset.win)));
 
   // Copy the run commands.
   const copyBtn = document.getElementById("copyBtn");
