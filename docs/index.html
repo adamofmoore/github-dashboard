@@ -160,11 +160,11 @@ code.inline { padding: 2px 7px; border-radius: 6px; background: rgba(160, 190, 2
 .seg button:hover { color: var(--text); }
 .seg button[aria-pressed="true"] { background: rgba(92, 184, 255, 0.16); color: var(--accent-hi); }
 .counts { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 48px; border-top: 1px solid var(--line); }
-.count { position: relative; padding: 30px 28px 6px 0; }
+.count { position: relative; display: flex; flex-direction: column; padding: 30px 28px 6px 0; }
 .count + .count { padding-left: 28px; border-left: 1px solid var(--line); }
 .count::before { content: ""; position: absolute; top: -1px; left: 0; width: 56px; height: 2px; background: var(--c); }
 .count + .count::before { left: 28px; }
-.count dd.num { font: 800 clamp(2.75rem, 1.6rem + 3.6vw, 4.25rem)/1 var(--display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--c); }
+.count dd.num { order: -1; font: 800 clamp(2.75rem, 1.6rem + 3.6vw, 4.25rem)/1 var(--display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--c); }
 .count dt { margin-top: 12px; font: 700 var(--text-body)/1.3 var(--display); }
 .count dd.def { margin-top: 6px; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; max-width: 26ch; }
 .counts-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 32px; margin-top: 40px; }
@@ -258,6 +258,7 @@ footer a:hover { color: var(--text); }
   .count + .count { padding-left: 16px; }
   .count + .count::before { left: 16px; }
   .count:nth-child(3) { padding-left: 0; }
+  .count:nth-child(3)::before { left: 0; }
   .zone, .pile-head, .pile > .note { padding-inline: 18px; }
   .yours, .way { padding-inline: 22px; }
   .chrome span { transform: none; margin-left: auto; margin-right: 0; }
@@ -329,10 +330,10 @@ footer a:hover { color: var(--text); }
     </div>
 
     <dl class="counts reveal" id="countGrid">
-      <div class="count" style="--c: var(--s1)"><dd class="num" data-k="merged">67</dd><dt>PRs merged</dt><dd class="def">Pull requests you wrote that merged that day.</dd></div>
-      <div class="count" style="--c: var(--s2)"><dd class="num" data-k="opened">78</dd><dt>PRs opened</dt><dd class="def">Pull requests you opened that day.</dd></div>
-      <div class="count" style="--c: var(--s3)"><dd class="num" data-k="issuesOpened">33</dd><dt>Issues opened</dt><dd class="def">Issues you created that day.</dd></div>
-      <div class="count" style="--c: var(--s4)"><dd class="num" data-k="issuesClosed">50</dd><dt>Issues closed</dt><dd class="def">Issues assigned to you that closed that day.</dd></div>
+      <div class="count" style="--c: var(--s1)"><dt>PRs merged</dt><dd class="num" data-k="merged">67</dd><dd class="def">Pull requests you wrote that merged that day.</dd></div>
+      <div class="count" style="--c: var(--s2)"><dt>PRs opened</dt><dd class="num" data-k="opened">76</dd><dd class="def">Pull requests you opened that day.</dd></div>
+      <div class="count" style="--c: var(--s3)"><dt>Issues opened</dt><dd class="num" data-k="issuesOpened">33</dd><dd class="def">Issues you created that day.</dd></div>
+      <div class="count" style="--c: var(--s4)"><dt>Issues closed</dt><dd class="num" data-k="issuesClosed">48</dd><dd class="def">Issues assigned to you that closed that day.</dd></div>
     </dl>
 
     <div class="counts-foot reveal">
@@ -504,11 +505,13 @@ cd github-dashboard
     reveals.forEach((el) => io.observe(el));
   }
 
-  // Sample windows for the four counts. These are the demo-mode numbers in the screenshot above.
+  // Sample numbers in the shape demo mode produces. The screenshot above is re-rendered
+  // from dated demo data, so the two are not kept in step. The 7d row is the markup's
+  // starting value.
   const SAMPLE = {
-    today: { merged: 13, opened: 15, issuesOpened: 6, issuesClosed: 10 },
-    "7d": { merged: 67, opened: 78, issuesOpened: 33, issuesClosed: 50 },
-    "30d": { merged: 284, opened: 328, issuesOpened: 140, issuesClosed: 210 },
+    today: { merged: 17, opened: 19, issuesOpened: 8, issuesClosed: 13 },
+    "7d": { merged: 67, opened: 76, issuesOpened: 33, issuesClosed: 48 },
+    "30d": { merged: 293, opened: 333, issuesOpened: 144, issuesClosed: 211 },
   };
   const nums = document.querySelectorAll("#countGrid .num");
   const segButtons = document.querySelectorAll(".seg button");
@@ -517,9 +520,10 @@ cd github-dashboard
     nums.forEach((el) => {
       const to = SAMPLE[win][el.dataset.k];
       const from = Number(el.textContent) || 0;
+      // Taking a new token cancels any count-up still running on this number.
+      const run = el._run = Symbol();
       if (!animate || reduced || from === to) { el.textContent = to; return; }
       const start = performance.now(), dur = 420;
-      const run = el._run = Symbol();
       const tick = (now) => {
         if (el._run !== run) return;
         const t = Math.min(1, (now - start) / dur), eased = 1 - Math.pow(1 - t, 3);

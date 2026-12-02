@@ -32,9 +32,17 @@ test("local assets exist, and nothing loads from another origin", () => {
   const local = [...attrs("src"), ...attrs("href")].filter((u) => !u.startsWith("#") && !/^https?:/.test(u));
   assert.deepEqual(local.sort(), ["favicon.svg", "screenshot.png"]);
   for (const u of local) assert.ok(fs.existsSync(path.join(root, "docs", u)), `docs/${u} is missing`);
+  assert.deepEqual(attrs("content").filter((u) => /^https?:/.test(u)), [SITE, `${SITE}screenshot.png`], "og:url and og:image must point at this site");
   assert.equal(attrs("src").filter((u) => /^https?:/.test(u)).length, 0, "the page must not load remote scripts, fonts or images");
   // Pages must serve docs/ as-is rather than run it through Jekyll.
   assert.ok(fs.existsSync(path.join(root, "docs/.nojekyll")));
+});
+
+test("the four counts start on the Last 7 days sample the toggle returns to", () => {
+  const shown = Object.fromEntries([...html.matchAll(/<dd class="num" data-k="(\w+)">(\d+)<\/dd>/g)].map((m) => [m[1], Number(m[2])]));
+  const row = html.match(/"7d": \{ merged: (\d+), opened: (\d+), issuesOpened: (\d+), issuesClosed: (\d+) \}/);
+  assert.ok(row, "7d sample row not found");
+  assert.deepEqual(shown, { merged: Number(row[1]), opened: Number(row[2]), issuesOpened: Number(row[3]), issuesClosed: Number(row[4]) });
 });
 
 test("the page's favicon is the app's favicon", () => {
