@@ -52,7 +52,7 @@ cd github-dashboard
 
 ## Get it
 
-| | |
+| Option | Details |
 |---|---|
 | **Clone** | `git clone https://github.com/adamofmoore/github-dashboard` |
 | **Fork** | `gh repo fork adamofmoore/github-dashboard --clone` |
