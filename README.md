@@ -2,6 +2,8 @@
 
 Local dashboard of your own GitHub activity: assigned issues, open PRs, and per-day opened/merged counts.
 
+**Site: https://adamofmoore.github.io/github-dashboard/**
+
 ![Dashboard with sample data](docs/screenshot.png)
 
 Nothing personal is committed: tokens, sessions, and cached activity live in the gitignored `cache/` folder. Anyone who clones this sees their own account (via `gh auth token` on their machine) or signs in with theirs.
@@ -47,9 +49,19 @@ Only the owner session (localhost with `gh`) sees the "Cloned on this Mac" repo 
 - `REPO_ROOTS=~,~/Studio` comma-separated folders scanned for local clones (depth 6).
 - `REPO_SKIP=Dropbox (Personal),TrainerRoad Dropbox` extra folder names to skip while scanning.
 
-## Contributions
+## Don't like something? Fork it
 
-Fork it freely, but pull requests from anyone other than me are closed automatically by `.github/workflows/outside-prs.yml` — it is a personal dashboard, not a shared project. Keep your version on your fork.
+This is a personal dashboard, not a shared project, so the repo takes no issues and no pull requests from anyone but me. That isn't a brush-off: a fork is your own copy, and you can do whatever you want with it.
+
+    gh repo fork adamofmoore/github-dashboard --clone
+
+- Issues are switched off.
+- Opening a pull request is limited to me in the repo settings. `.github/workflows/outside-prs.yml` closes any that get through anyway.
+- The landing page is `docs/index.html`, served by GitHub Pages from the `docs/` folder on main. `test/site.test.js` pins its links and assets.
+
+## License
+
+[MIT](LICENSE). Keep the license notice and the rest is up to you.
 
 ## Data and settings
 
