@@ -1,0 +1,58 @@
+// Pins the GitHub Pages landing page (docs/index.html): every link, anchor and asset it
+// points at exists, and the claims it makes about the repo stay true.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.join(__dirname, "..");
+const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
+const html = read("docs/index.html");
+const attrs = (name) => [...html.matchAll(new RegExp(`\\s${name}="([^"]*)"`, "g"))].map((m) => m[1]);
+
+const REPO = "https://github.com/adamofmoore/github-dashboard";
+const SITE = "https://adamofmoore.github.io/github-dashboard/";
+
+test("in-page anchors point at ids that exist", () => {
+  const ids = new Set(attrs("id"));
+  const anchors = attrs("href").filter((h) => h.startsWith("#"));
+  assert.ok(anchors.length > 0);
+  for (const a of anchors) assert.ok(ids.has(a.slice(1)), `no element with id ${a}`);
+});
+
+test("external links stay on this repo, and the license link has a file behind it", () => {
+  const external = attrs("href").filter((h) => /^https?:/.test(h));
+  assert.ok(external.includes(`${REPO}/fork`), "fork link missing");
+  for (const h of external) assert.ok(h === SITE || h === REPO || h.startsWith(`${REPO}/`) || h.startsWith(`${REPO}#`), `unexpected link ${h}`);
+  assert.ok(external.includes(`${REPO}/blob/main/LICENSE`));
+  assert.match(read("LICENSE"), /^MIT License/);
+});
+
+test("local assets exist, and nothing loads from another origin", () => {
+  const local = [...attrs("src"), ...attrs("href")].filter((u) => !u.startsWith("#") && !/^https?:/.test(u));
+  assert.deepEqual(local.sort(), ["favicon.svg", "screenshot.png"]);
+  for (const u of local) assert.ok(fs.existsSync(path.join(root, "docs", u)), `docs/${u} is missing`);
+  assert.equal(attrs("src").filter((u) => /^https?:/.test(u)).length, 0, "the page must not load remote scripts, fonts or images");
+  // Pages must serve docs/ as-is rather than run it through Jekyll.
+  assert.ok(fs.existsSync(path.join(root, "docs/.nojekyll")));
+});
+
+test("the page's favicon is the app's favicon", () => {
+  assert.equal(read("docs/favicon.svg"), read("public/favicon.svg"));
+});
+
+test("the commands on the page are the ones the README documents", () => {
+  const readme = read("README.md");
+  assert.ok(readme.includes(SITE), "README does not link to the site");
+  for (const cmd of ["./start.sh", "DEMO=1 ./start.sh", 'node --test "test/*.test.js"']) {
+    assert.ok(html.includes(cmd), `page is missing ${cmd}`);
+    assert.ok(readme.includes(cmd), `README is missing ${cmd}`);
+  }
+  assert.ok(fs.existsSync(path.join(root, "start.sh")));
+});
+
+test("the pickup-order illustration names the real zones, in order", () => {
+  const { ZONES } = require("../public/triage.js");
+  const shown = [...html.matchAll(/<div class="zone"[^>]*><i><\/i><b>([^<]+)<\/b>/g)].map((m) => m[1]);
+  assert.deepEqual(shown, ZONES.map((z) => z.name));
+});

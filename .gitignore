@@ -2,3 +2,4 @@ cache/
 server.log
 node_modules/
 .env
+.worktrees/
