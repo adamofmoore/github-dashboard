@@ -21,8 +21,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Commit as the repo owner so the screenshot does not add a second contributor.
+          git config user.name "Adam Moore"
+          git config user.email "adamofmoore@users.noreply.github.com"
           git add docs/screenshot.png
           git diff --cached --quiet && echo "screenshot unchanged" && exit 0
           branch="bot/readme-screenshot"
