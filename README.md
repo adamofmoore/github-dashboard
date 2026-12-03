@@ -142,7 +142,7 @@ The list refetches every 2 minutes, and **Refresh list** pulls it now. `node --t
 
 `DEMO=1 ./start.sh` serves deterministic fake data (user `octocat`, `acme/*` repos) without touching GitHub.
 
-The screenshot at the top comes from this mode. A GitHub Action regenerates it whenever `public/` or `demo.mjs` changes on main and opens a PR to merge. To render it locally: `node scripts/screenshot.mjs` (needs `npm i playwright`).
+The screenshot at the top comes from this mode. A GitHub Action regenerates it whenever `public/` or `demo.mjs` changes on main and opens a PR to merge. Merge that PR with **Rebase and merge**: the commit is written as the repo owner, and a squash merge would credit it to `github-actions[bot]` instead. To render it locally: `node scripts/screenshot.mjs` (needs `npm i playwright`).
 
 ## Don't like something? Fork it
 

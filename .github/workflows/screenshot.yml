@@ -34,5 +34,5 @@ jobs:
           if [ "$(gh pr list --head "$branch" --state open --json number --jq length)" -gt 0 ]; then
             echo "PR already open for $branch, updated"
           else
-            gh pr create --base main --head "$branch" --title "Update README screenshot" --body "Regenerated from DEMO=1 after a UI change on main. Merge when it looks right."
+            gh pr create --base main --head "$branch" --title "Update README screenshot" --body "Regenerated from DEMO=1 after a UI change on main. Merge when it looks right, and use **Rebase and merge**: a squash merge credits the commit to github-actions[bot] instead of the repo owner."
           fi
