@@ -160,7 +160,7 @@ gh repo fork adamofmoore/github-dashboard --clone
 How the repo is set up:
 
 - Issues are switched off.
-- Opening a pull request is limited to me in the repo settings. `.github/workflows/outside-prs.yml` closes any that get through anyway.
+- Opening a pull request is limited to me in the repo settings.
 
 ## Development
 
