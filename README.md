@@ -174,11 +174,7 @@ How the repo is set up:
 
 Free, and staying that way. If it saved you time, you can leave a tip:
 
-| | |
-|---|---|
-| **PayPal** | https://paypal.me/adamofmoore |
-| **Venmo** | https://venmo.com/u/AdamOfMoore |
-| **Cash App** | https://cash.app/$AdamOfMoore |
+[**PayPal**](https://paypal.me/adamofmoore) · [**Venmo**](https://venmo.com/u/AdamOfMoore) · [**Cash App**](https://cash.app/$AdamOfMoore)
 
 ## License
 
