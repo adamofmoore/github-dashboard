@@ -1,0 +1,5 @@
+# Shows a "Sponsor" button on the repo. test/site.test.js checks these match the site and README.
+custom:
+  - "https://paypal.me/adamofmoore"
+  - "https://venmo.com/u/AdamOfMoore"
+  - "https://cash.app/$AdamOfMoore"

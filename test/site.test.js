@@ -12,6 +12,7 @@ const attrs = (name) => [...html.matchAll(new RegExp(`\\s${name}="([^"]*)"`, "g"
 
 const REPO = "https://github.com/adamofmoore/github-dashboard";
 const SITE = "https://adamofmoore.github.io/github-dashboard/";
+const TIPS = ["https://paypal.me/adamofmoore", "https://venmo.com/u/AdamOfMoore", "https://cash.app/$AdamOfMoore"];
 
 test("in-page anchors point at ids that exist", () => {
   const ids = new Set(attrs("id"));
@@ -20,10 +21,10 @@ test("in-page anchors point at ids that exist", () => {
   for (const a of anchors) assert.ok(ids.has(a.slice(1)), `no element with id ${a}`);
 });
 
-test("external links stay on this repo, and the license link has a file behind it", () => {
+test("external links go to this repo or a tip page, and the license link has a file behind it", () => {
   const external = attrs("href").filter((h) => /^https?:/.test(h));
   assert.ok(external.includes(`${REPO}/fork`), "fork link missing");
-  for (const h of external) assert.ok(h === SITE || h === REPO || h.startsWith(`${REPO}/`) || h.startsWith(`${REPO}#`), `unexpected link ${h}`);
+  for (const h of external) assert.ok(h === SITE || h === REPO || h.startsWith(`${REPO}/`) || h.startsWith(`${REPO}#`) || TIPS.includes(h), `unexpected link ${h}`);
   assert.ok(external.includes(`${REPO}/blob/main/LICENSE`));
   assert.match(read("LICENSE"), /^MIT License/);
 });
@@ -52,6 +53,16 @@ test("no block that waits to be scrolled into view is clipped itself", () => {
   const clipped = [...css.matchAll(/([^{}]+)\{[^{}]*clip-path:\s*inset\([^)]*100%[^{}]*\}/g)].map((m) => m[1].trim());
   assert.ok(clipped.length > 0, "expected some clip-path entrances");
   for (const sel of clipped) assert.doesNotMatch(sel, /\.reveal\s*$/, `${sel} clips an observed block`);
+});
+
+test("the site, the README and the Sponsor button all offer the same three tip links", () => {
+  const onSite = attrs("href").filter((h) => TIPS.includes(h));
+  assert.deepEqual(onSite, TIPS);
+  const funding = read(".github/FUNDING.yml");
+  const inFunding = [...funding.matchAll(/^\s*-\s*"([^"]+)"\s*$/gm)].map((m) => m[1]);
+  assert.deepEqual(inFunding, TIPS);
+  const readme = read("README.md");
+  for (const url of TIPS) assert.ok(readme.includes(url), `README is missing ${url}`);
 });
 
 test("the page's favicon is the app's favicon", () => {

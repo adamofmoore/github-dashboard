@@ -9,7 +9,7 @@
 A local dashboard of your own GitHub activity: assigned issues, open pull requests,<br>
 and what you opened, merged and closed each day.
 
-[**Website**](https://adamofmoore.github.io/github-dashboard/) · [Quick start](#quick-start) · [Get it](#get-it) · [How it counts](#how-it-counts) · [Fork it](#dont-like-something-fork-it)
+[**Website**](https://adamofmoore.github.io/github-dashboard/) · [Quick start](#quick-start) · [Get it](#get-it) · [How it counts](#how-it-counts) · [Fork it](#dont-like-something-fork-it) · [Tips](#tips)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-5cb8ff?style=flat-square&labelColor=0b1118)](LICENSE)
 [![Node 22.12 or newer](https://img.shields.io/badge/node-%E2%89%A5%2022.12-7ee787?style=flat-square&labelColor=0b1118)](#quick-start)
@@ -169,6 +169,16 @@ How the repo is set up:
 | **Run the tests** | `node --test "test/*.test.js"` |
 | **Edit the landing page** | `docs/index.html`, served by GitHub Pages from the `docs/` folder on main. `test/site.test.js` pins its links and assets. |
 | **Refresh the screenshot** | `node scripts/screenshot.mjs` |
+
+## Tips
+
+Free, and staying that way. If it saved you time, you can leave a tip:
+
+| | |
+|---|---|
+| **PayPal** | https://paypal.me/adamofmoore |
+| **Venmo** | https://venmo.com/u/AdamOfMoore |
+| **Cash App** | https://cash.app/$AdamOfMoore |
 
 ## License
 
