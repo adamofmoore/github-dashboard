@@ -222,6 +222,15 @@ code.inline { padding: 2px 7px; border-radius: 6px; background: rgba(160, 190, 2
 .run .after { margin: 22px auto 0; max-width: 60ch; color: var(--soft); }
 .run .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 24px; margin-top: 32px; align-items: center; }
 
+/* Tip jar */
+.tips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 44px; }
+.tipway { position: relative; display: block; padding: 26px 26px 24px; text-decoration: none; overflow: hidden; transition: border-color 160ms var(--ease), background-color 160ms var(--ease), transform 160ms var(--ease); }
+.tipway::before { content: ""; position: absolute; top: 0; left: 26px; width: 56px; height: 2px; background: var(--c); }
+.tipway h3 { margin-top: 6px; }
+.tipway .handle { display: block; margin-top: 8px; color: var(--c); font: 600 var(--text-body)/1.4 var(--mono); overflow-wrap: anywhere; }
+.tipway .how { display: block; margin-top: 14px; color: var(--muted); font-size: var(--text-sm); }
+.tipway:active { transform: scale(0.98); }
+
 /* Footer */
 footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--muted); font-size: var(--text-sm); }
 footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 32px; }
@@ -232,8 +241,8 @@ footer a { color: var(--soft); text-decoration: none; transition: color 160ms va
 /* Entrances. Everything is visible by default; these hidden states exist only under .motion,
    which the script adds when it can observe scrolling and the visitor has not asked for less motion.
    Each block comes in once, the first time it scrolls into view. --n is an item's place in its group. */
-.count:nth-child(2), .way:nth-child(2), .zone:nth-child(2), .points li:nth-child(2) { --n: 1; }
-.count:nth-child(3), .way:nth-child(3), .zone:nth-child(3), .points li:nth-child(3) { --n: 2; }
+.count:nth-child(2), .way:nth-child(2), .tipway:nth-child(2), .zone:nth-child(2), .points li:nth-child(2) { --n: 1; }
+.count:nth-child(3), .way:nth-child(3), .tipway:nth-child(3), .zone:nth-child(3), .points li:nth-child(3) { --n: 2; }
 .count:nth-child(4), .zone:nth-child(4), .points li:nth-child(4) { --n: 3; }
 .zone:nth-child(5) { --n: 4; }
 .zone:nth-child(6) { --n: 5; }
@@ -281,6 +290,12 @@ footer a { color: var(--soft); text-decoration: none; transition: color 160ms va
 .motion .term .ln { clip-path: inset(0 100% 0 0); transition: clip-path 380ms steps(22, end); transition-delay: calc(var(--l, 0) * 180ms + 320ms); }
 .motion .fork-grid.in .term .ln { clip-path: inset(0 -2% 0 0); }
 
+/* Tip jar: the three ways step in, each rule drawing as it lands. */
+.motion .tips.reveal { opacity: 1; transform: none; }
+.motion .tips .tipway { opacity: 0; transform: translateY(16px); transition: opacity 480ms var(--ease), transform 480ms var(--ease), border-color 160ms var(--ease), background-color 160ms var(--ease); transition-delay: calc(var(--n, 0) * 80ms), calc(var(--n, 0) * 80ms), 0s, 0s; }
+.motion .tips .tipway::before { transform: scaleX(0); transform-origin: 0 50%; transition: transform 600ms var(--ease); transition-delay: calc(var(--n, 0) * 80ms + 220ms); }
+.motion .tips.in .tipway, .motion .tips.in .tipway::before { opacity: 1; transform: none; }
+
 /* Run: the command panel unrolls from its top edge. The clip sits on the panel and the
    wrapper is what gets observed: a fully clipped element never counts as scrolled into view. */
 .motion .cmd-wrap.reveal { opacity: 1; transform: none; }
@@ -296,6 +311,7 @@ footer a { color: var(--soft); text-decoration: none; transition: color 160ms va
   .seg button:hover { color: var(--text); }
   footer a:hover { color: var(--text); }
   .seg button[aria-pressed="true"]:hover { color: var(--accent-hi); }
+  .tipway:hover { border-color: var(--line-strong); background: rgba(16, 23, 34, 0.9); }
 }
 
 @media (max-width: 900px) {
@@ -306,7 +322,7 @@ footer a { color: var(--soft); text-decoration: none; transition: color 160ms va
   .count:nth-child(3)::before { left: 0; }
   .count:nth-child(n + 3) { border-top: 1px solid var(--line); margin-top: 26px; }
   .count:nth-child(n + 3)::before { top: -1px; }
-  .ways, .split, .fork-grid { grid-template-columns: minmax(0, 1fr); }
+  .ways, .tips, .split, .fork-grid { grid-template-columns: minmax(0, 1fr); }
   .split { gap: 44px; }
   .split .copy-col { order: -1; }
 }
@@ -354,6 +370,7 @@ footer a { color: var(--soft); text-decoration: none; transition: color 160ms va
       <a href="#pickup">Pickup order</a>
       <a href="#fork">Fork it</a>
       <a href="#run">Quick start</a>
+      <a href="#tip">Tip jar</a>
     </nav>
     <a class="btn small" href="https://github.com/adamofmoore/github-dashboard" aria-label="Run it: get the code on GitHub">
       <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>
@@ -542,6 +559,33 @@ cd github-dashboard
   </div>
 </section>
 
+<section class="sec" id="tip">
+  <div class="wrap">
+    <div class="reveal">
+      <p class="eyebrow">Tip jar</p>
+      <h2>Free, and staying that way.</h2>
+      <p class="lede">There is nothing to buy and no paid tier. If it saved you some time and you feel like saying thanks, a tip goes straight to me.</p>
+    </div>
+    <div class="tips reveal">
+      <a class="tipway panel" style="--c: var(--s1)" href="https://paypal.me/adamofmoore">
+        <h3>PayPal</h3>
+        <span class="handle">paypal.me/adamofmoore</span>
+        <span class="how">Card or PayPal balance.</span>
+      </a>
+      <a class="tipway panel" style="--c: var(--accent)" href="https://venmo.com/u/AdamOfMoore">
+        <h3>Venmo</h3>
+        <span class="handle">@AdamOfMoore</span>
+        <span class="how">Opens the Venmo app or site.</span>
+      </a>
+      <a class="tipway panel" style="--c: var(--s3)" href="https://cash.app/$AdamOfMoore">
+        <h3>Cash App</h3>
+        <span class="handle">$AdamOfMoore</span>
+        <span class="how">Opens Cash App.</span>
+      </a>
+    </div>
+  </div>
+</section>
+
 </main>
 
 <footer>
@@ -551,6 +595,7 @@ cd github-dashboard
       <a href="https://github.com/adamofmoore/github-dashboard">GitHub</a>
       <a href="https://github.com/adamofmoore/github-dashboard/fork">Fork</a>
       <a href="https://github.com/adamofmoore/github-dashboard/blob/main/LICENSE">License</a>
+      <a href="#tip">Leave a tip</a>
     </nav>
   </div>
 </footer>
