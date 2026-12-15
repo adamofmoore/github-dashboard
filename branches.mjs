@@ -7,14 +7,18 @@
 import { isGitHubQueryFailure } from "./live-search.mjs";
 
 export const CHUNK = 25;   // issues asked about per request, as small as a live-search page
-export const MATCHES = 20; // branches per issue per page; a number rarely matches more
+export const MATCHES = 20; // branches per issue on the first page; a number rarely matches more
+export const MORE = 100;   // per later page (GitHub's most), so #1 in a busy repo takes few requests
 
 // True when the branch name carries the issue number where a person would put it: opening
 // a path segment (`1886-clip`, `perf/1886-clip`, GitHub's own "Create a branch" names) or
 // right after `issue`/`gh` (`claude/issue-1886`). A number anywhere else is usually a
 // version, a hash or a date (`v134`, `0.1.6`, `2026-12-15`), so it does not count.
+// GitHub's Revert button names its branch `revert-607-fix/494-place-cue`: that undoes
+// pull request #607, it is not work on #494.
 export function namesIssue(branch, number) {
   const n = String(number);
+  if (/^revert-\d+-/i.test(branch)) return false;
   return new RegExp(`(?:(?:^|/)#?|(?:^|[-_/])(?:issues?|gh)[-_/]?#?)${n}(?=$|[-_/])(?!-\\d\\d-\\d\\d(?!\\d))`, "i").test(branch);
 }
 
@@ -24,7 +28,7 @@ const REF = `name target{ ... on Commit{ committedDate } }
 // GitHub's `query` matches the number anywhere in a branch name; namesIssue narrows it.
 function queryFor(asks) {
   return `query{ ${asks.map((a, k) => { const [owner, name] = a.repo.split("/");
-    return `q${k}: repository(owner:${JSON.stringify(owner)}, name:${JSON.stringify(name)}) { refs(refPrefix:"refs/heads/", query:"${a.number}", first:${MATCHES}, after:${JSON.stringify(a.after)}) { pageInfo{ hasNextPage endCursor } nodes{ ${REF} } } }`; }).join("\n") } }`;
+    return `q${k}: repository(owner:${JSON.stringify(owner)}, name:${JSON.stringify(name)}) { refs(refPrefix:"refs/heads/", query:"${a.number}", first:${a.after === null ? MATCHES : MORE}, after:${JSON.stringify(a.after)}) { pageInfo{ hasNextPage endCursor } nodes{ ${REF} } } }`; }).join("\n") } }`;
 }
 
 // issues: [{ repo, number }]. graphql(query) resolves to the response's `data`.
@@ -62,7 +66,10 @@ export async function startedWork(issues, graphql, { chunk = CHUNK, log = () => 
         if (open.length) started.get(key).prs.push(...open);
         else started.get(key).branches.push({ name: ref.name, url: `https://github.com/${a.repo}/tree/${ref.name.split("/").map(encodeURIComponent).join("/")}`, updated_at: ref.target?.committedDate || null });
       }
-      if (refs.pageInfo.hasNextPage) asks.push({ ...a, after: refs.pageInfo.endCursor });
+      const { hasNextPage, endCursor } = refs.pageInfo;
+      if (!hasNextPage) return;
+      if (!endCursor || endCursor === a.after) throw new Error(`GitHub's branch list for ${a.repo} did not advance past cursor ${a.after} while looking up #${a.number}`);
+      asks.push({ ...a, after: endCursor });
     });
   }
   return started;

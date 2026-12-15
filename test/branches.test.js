@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { namesIssue, startedWork, CHUNK, MATCHES } = require("../branches.mjs");
+const { namesIssue, startedWork, CHUNK, MATCHES, MORE } = require("../branches.mjs");
 const { graphqlError } = require("../live-search.mjs");
 
 const REPO = "trainerroad/coconut-coast-unreal";
@@ -39,6 +39,7 @@ test("a number that is part of something else does not name the issue", () => {
     ["fix/494-place-cue", 49], ["fix/494-place-cue", 4], ["perf/18860-clip", 1886], ["claude/pre-rc-0112-49825d8c1", 112], ["claude/pre-rc-0112-49825d8c1", 49],
     ["release/0.1.6", 6], ["release/0.1.6", 0], ["wip/modular-pixar-rider-v134-checkpoint", 134], ["fix/top-10-list", 10], ["trial/ue59-agent-trial", 59],
     ["snapshot/reno-rog-coconut-coast-20260906", 20260906], ["sim-unify-pr3", 3], ["backup/2026-12-15", 2026], ["2026-12-15-snapshot", 2026], ["tissue-12", 12],
+    ["revert-607-fix/494-place-cue", 494], ["revert-607-494-place-cue", 607],
   ];
   for (const [name, number] of not) assert.equal(namesIssue(name, number), false, `${name} for #${number}`);
 });
@@ -81,12 +82,21 @@ test("issues are asked about in chunks, across repos, each in its own repo", asy
 });
 
 test("a number matching more branches than one page holds is paged to the end", async () => {
-  // Issue #1 in a busy repo: dozens of branches contain a 1, and the one named for it is last.
-  const noise = Array.from({ length: MATCHES * 2 + 3 }, (_, i) => branch(`chore/bump-v1-${String.fromCharCode(97 + (i % 26))}${i}x`));
+  // Issue #1 in a busy repo: hundreds of branches contain a 1, and the one named for it is
+  // last. Pages after the first are larger, so a long list takes few requests.
+  const noise = Array.from({ length: MATCHES + MORE + 3 }, (_, i) => branch(`chore/bump-v1-${String.fromCharCode(97 + (i % 26))}${i}x`));
   const gh = github({ "o/r": [...noise, branch("1-first-issue")] });
   const started = await startedWork([issue(1, "o/r"), issue(900, "o/r")], gh.graphql);
   assert.deepEqual(started.get("o/r#1").branches.map((b) => b.name), ["1-first-issue"]);
-  assert.deepEqual(gh.calls.map((c) => c.map((a) => `${a.number}@${a.offset}`)), [["1@0", "900@0"], [`1@${MATCHES}`], [`1@${MATCHES * 2}`]]);
+  assert.deepEqual(gh.calls.map((c) => c.map((a) => `${a.number}@${a.offset}`)), [["1@0", "900@0"], [`1@${MATCHES}`], [`1@${MATCHES + MORE}`]]);
+  assert.deepEqual(gh.calls.map((c) => c.map((a) => a.first)), [[MATCHES, MATCHES], [MORE], [MORE]]);
+});
+
+test("a branch list that says there is more but does not advance fails instead of asking forever", async () => {
+  let calls = 0;
+  const stuck = async () => { if (++calls > 5) throw new Error("still asking"); return { q0: { refs: { pageInfo: { hasNextPage: true, endCursor: "20" }, nodes: [] } } }; };
+  await assert.rejects(startedWork([issue(1)], stuck), /did not advance past cursor 20/);
+  assert.equal(calls, 2);
 });
 
 test("a request GitHub cannot run is retried in halves, down to one issue", async () => {
