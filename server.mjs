@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createLiveSearch } from "./live-search.mjs";
+import { startedWork } from "./branches.mjs";
 import { demoDaily, demoLive, demoRepos } from "./demo.mjs";
 import { createGitHub } from "./github.mjs";
 import { createRepoScanner } from "./repos.mjs";
@@ -122,20 +123,33 @@ function slimPr(n) {
 const savedLive = new Map();
 const liveFile = (token) => path.join(CACHE_DIR, `live-${crypto.createHash("sha256").update(token).digest("hex").slice(0, 16)}.json`);
 function lastLive(token) {
-  if (!savedLive.has(token)) { let v = null; try { v = JSON.parse(fs.readFileSync(liveFile(token), "utf8")); } catch {} savedLive.set(token, v); }
+  if (!savedLive.has(token)) {
+    let v = null;
+    try { v = JSON.parse(fs.readFileSync(liveFile(token), "utf8")); } catch {}
+    // A file saved before issues carried branches still loads; the fresh fetch replaces it.
+    for (const i of v?.issues || []) i.branches ||= [];
+    savedLive.set(token, v);
+  }
   return savedLive.get(token);
+}
+
+// Assigned issues, each with the work started on it: the open PRs GitHub links to it and,
+// for an issue with none, the branches named for it and their open PRs (branches.mjs).
+async function assignedIssues(c, user) {
+  const issues = (await searchAll(c, `assignee:${user} is:issue is:open`, ISSUE_FRAG)).map((n) => ({ repo: n.repository.nameWithOwner, number: n.number, title: n.title, url: n.url, created_at: n.createdAt, updated_at: n.updatedAt, labels: n.labels.nodes, comments: n.comments.totalCount, why: firstLine(n.bodyText), milestone: n.milestone?.title || null, linkedPrs: n.linkedPrs.nodes.map((p) => ({ repo: p.repository.nameWithOwner, number: p.number, title: p.title, url: p.url, draft: p.isDraft, state: p.state })), branches: [] }));
+  const started = await startedWork(issues.filter((i) => !i.linkedPrs.length), (query) => c.graphql(query), { log: (msg) => console.log(`[${c.login || "?"}] ${msg}`) });
+  for (const i of issues) { const work = started.get(`${i.repo}#${i.number}`); if (work) { i.linkedPrs = work.prs; i.branches = work.branches; } }
+  return issues;
 }
 
 async function liveData(c, token) {
   const user = await c.me();
   const [issues, prs, reviewRequests] = await Promise.all([
-    searchAll(c, `assignee:${user} is:issue is:open`, ISSUE_FRAG),
+    assignedIssues(c, user),
     searchAll(c, `author:${user} is:pr is:open`, PR_FRAG),
     searchAll(c, `review-requested:${user} is:pr is:open`, PR_FRAG),
   ]);
-  const data = { user, fetchedAt: new Date().toISOString(),
-    issues: issues.map((n) => ({ repo: n.repository.nameWithOwner, number: n.number, title: n.title, url: n.url, created_at: n.createdAt, updated_at: n.updatedAt, labels: n.labels.nodes, comments: n.comments.totalCount, why: firstLine(n.bodyText), milestone: n.milestone?.title || null, linkedPrs: n.linkedPrs.nodes.map((p) => ({ repo: p.repository.nameWithOwner, number: p.number, title: p.title, url: p.url, draft: p.isDraft, state: p.state })) })),
-    prs: prs.map(slimPr), reviewRequests: reviewRequests.map(slimPr) };
+  const data = { user, fetchedAt: new Date().toISOString(), issues, prs: prs.map(slimPr), reviewRequests: reviewRequests.map(slimPr) };
   savedLive.set(token, data);
   fs.promises.writeFile(liveFile(token), JSON.stringify(data), { mode: 0o600 }).catch((e) => console.log(`could not save live lists: ${e.message}`));
   return data;

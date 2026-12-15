@@ -1,0 +1,69 @@
+// Work started on an issue that GitHub's linked-PR list cannot show: a pushed branch
+// named for the issue. People and coding agents push `perf/1886-clip-plane` well before
+// they open a pull request, and a pull request opened without "Fixes #1886" never links
+// at all, so those issues read as not started while they are being worked on (eleven
+// assigned issues, one pushed branch, none in flight on 2026-12-15). No I/O here:
+// server.mjs passes in the request, and test/branches.test.js pins the behaviour.
+import { isGitHubQueryFailure } from "./live-search.mjs";
+
+export const CHUNK = 25;   // issues asked about per request, as small as a live-search page
+export const MATCHES = 20; // branches per issue per page; a number rarely matches more
+
+// True when the branch name carries the issue number where a person would put it: opening
+// a path segment (`1886-clip`, `perf/1886-clip`, GitHub's own "Create a branch" names) or
+// right after `issue`/`gh` (`claude/issue-1886`). A number anywhere else is usually a
+// version, a hash or a date (`v134`, `0.1.6`, `2026-12-15`), so it does not count.
+export function namesIssue(branch, number) {
+  const n = String(number);
+  return new RegExp(`(?:(?:^|/)#?|(?:^|[-_/])(?:issues?|gh)[-_/]?#?)${n}(?=$|[-_/])(?!-\\d\\d-\\d\\d(?!\\d))`, "i").test(branch);
+}
+
+const REF = `name target{ ... on Commit{ committedDate } }
+  open: associatedPullRequests(states:OPEN, first:5){ nodes{ number title url isDraft state repository{ nameWithOwner } } }
+  all: associatedPullRequests{ totalCount }`;
+// GitHub's `query` matches the number anywhere in a branch name; namesIssue narrows it.
+function queryFor(asks) {
+  return `query{ ${asks.map((a, k) => { const [owner, name] = a.repo.split("/");
+    return `q${k}: repository(owner:${JSON.stringify(owner)}, name:${JSON.stringify(name)}) { refs(refPrefix:"refs/heads/", query:"${a.number}", first:${MATCHES}, after:${JSON.stringify(a.after)}) { pageInfo{ hasNextPage endCursor } nodes{ ${REF} } } }`; }).join("\n") } }`;
+}
+
+// issues: [{ repo, number }]. graphql(query) resolves to the response's `data`.
+// Resolves to a Map of "repo#number" -> { prs, branches } holding only the issues with
+// work started: `prs` are open pull requests from a branch named for the issue (the
+// shape of a linked PR), `branches` are such branches with no pull request yet. A branch
+// whose pull requests are all merged or closed is finished work and is left out. It
+// throws rather than return a partial answer, so an issue never reads as not started
+// because its lookup failed.
+export async function startedWork(issues, graphql, { chunk = CHUNK, log = () => {} } = {}) {
+  const started = new Map(), asks = issues.map((i) => ({ repo: i.repo, number: i.number, after: null }));
+  let size = chunk;
+  while (asks.length) {
+    const batch = asks.splice(0, size);
+    let data;
+    try { data = await graphql(queryFor(batch)); }
+    catch (e) {
+      // GitHub rejects a request carrying too much work; anything else passes through
+      // untouched (server.mjs reads e.code === 401 to sign the user out).
+      if (!isGitHubQueryFailure(e) || batch.length === 1) throw e;
+      size = Math.floor(batch.length / 2);
+      log(`GitHub could not run a branch lookup for ${batch.length} issues; retrying ${size} at a time`);
+      asks.unshift(...batch);
+      continue;
+    }
+    batch.forEach((a, k) => {
+      const refs = data[`q${k}`]?.refs;
+      if (!refs) throw new Error(`GitHub returned no repository for ${a.repo} while looking up branches for #${a.number}`);
+      const key = `${a.repo}#${a.number}`;
+      for (const ref of refs.nodes) {
+        if (!namesIssue(ref.name, a.number)) continue;
+        const open = ref.open.nodes.map((p) => ({ repo: p.repository.nameWithOwner, number: p.number, title: p.title, url: p.url, draft: p.isDraft, state: p.state }));
+        if (!open.length && ref.all.totalCount) continue;
+        if (!started.has(key)) started.set(key, { prs: [], branches: [] });
+        if (open.length) started.get(key).prs.push(...open);
+        else started.get(key).branches.push({ name: ref.name, url: `https://github.com/${a.repo}/tree/${ref.name.split("/").map(encodeURIComponent).join("/")}`, updated_at: ref.target?.committedDate || null });
+      }
+      if (refs.pageInfo.hasNextPage) asks.push({ ...a, after: refs.pageInfo.endCursor });
+    });
+  }
+  return started;
+}
