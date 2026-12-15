@@ -100,7 +100,7 @@ Days are local midnight to midnight (server timezone). The day math lives in `pu
 
 | List | Query | Extra |
 |---|---|---|
-| **Assigned issues** | `assignee:me is:issue is:open` | In-flight = has an open linked PR. |
+| **Assigned issues** | `assignee:me is:issue is:open` | In-flight = has an open linked PR, or a pushed branch named for the issue (`fix/123-short-name`, `issue-123`) that has no PR yet or an open one. |
 | **My open PRs** | `author:me is:pr is:open` | In review = not draft. |
 
 **Normalize for work week.** The work week is Monday to Thursday. Per-day averages divide by work days only, and *Yesterday* means the previous work day. On a Monday that is the prior week's Thursday.
