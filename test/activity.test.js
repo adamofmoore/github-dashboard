@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createActivity, belongsIn, localDay, shift, today, startOfDay, CONFIRM_MS, CHECK_ITEMS } = require("../activity.mjs");
+const { createActivity, belongsIn, localDay, shift, today, startOfDay, endOfDay, CONFIRM_MS, CHECK_ITEMS, wireDaily, pruneCache } = require("../activity.mjs");
 const { searchLane } = require("../ratelimit.mjs");
 
 // Issues API shapes as GitHub returned them on 2026-10-22, with the repo renamed.
@@ -38,8 +38,8 @@ function dashboard(answer) {
       return JSON.parse(body);
     },
   };
-  const { dailyData } = createActivity({ cacheFor: () => cache, laneFor: () => lane });
-  return { c, lane, cache, asked, dailyData };
+  const { dailyData, cachedDaily } = createActivity({ cacheFor: () => cache, laneFor: () => lane });
+  return { c, lane, cache, asked, dailyData, cachedDaily };
 }
 const searchOf = (url) => decodeURIComponent(new URL(url).searchParams.get("q") || "");
 const settle = () => new Promise((r) => setImmediate(r));
@@ -246,4 +246,59 @@ test("regression: a rate-limited item check is inconclusive, so search can still
   assert.equal(r.metrics.prsMerged[MERGED_DAY].length, 1, "the retry's real answer is saved");
   assert.deepEqual(r.stale, []);
   assert.ok(d.cache.fetchedAt[k]);
+});
+
+test("cachedDaily returns only fully cached days with zero GitHub calls and marks only settled past days", () => {
+  const d = dashboard(() => { throw new Error("should not call GitHub"); });
+  const t = today(), y = shift(t, -1), uncached = shift(t, -2);
+  const settledAt = endOfDay(y).getTime() + 1000;
+  for (const m of ["issuesOpened", "issuesClosed", "prsOpened", "prsMerged"]) {
+    d.cache.data[`${m}:${y}`] = m === "prsMerged" ? [{ repo: "acme/web", number: 1, title: "A", url: "u", merged_at: `${y}T10:00:00Z` }] : [];
+    d.cache.fetchedAt[`${m}:${y}`] = settledAt;
+    d.cache.data[`${m}:${t}`] = [];
+    d.cache.fetchedAt[`${m}:${t}`] = Date.now();
+  }
+  const r = d.cachedDaily("me", uncached, t);
+  assert.deepEqual(r.days, [y, t], "uncached day is omitted so UI keeps skeletons");
+  assert.deepEqual(r.settled, [y], "today is never settled");
+  assert.equal(d.asked.length, 0);
+});
+
+test("dailyData omits stale or unsettled past days from settled so later quiet polls retry them", async () => {
+  const d = dashboard((url) => (url.includes("/search/") ? EMPTY : MERGED_PR));
+  const y = shift(today(), -2), k = `prsMerged:${y}`;
+  d.cache.data[k] = [{ repo: "acme/web", number: 101, is_pr: true }];
+  d.cache.fetchedAt[k] = Date.now();
+  const r = await d.dailyData(d.c, y, y, true, true);
+  assert.deepEqual(r.settled, [], "stale day is not marked settled");
+});
+
+test("wireDaily compacts opened metrics to per-repo counts and strips unused fields from closed/merged", () => {
+  const r = wireDaily({
+    days: ["2026-12-15"],
+    metrics: {
+      issuesOpened: { "2026-12-15": [{ repo: "a/b", number: 1, title: "x" }, { repo: "a/b", number: 2, title: "y" }, { repo: "c/d", number: 3, title: "z" }] },
+      prsOpened: { "2026-12-15": [{ repo: "a/b", number: 4, title: "p" }] },
+      issuesClosed: { "2026-12-15": [{ repo: "a/b", number: 5, title: "c", url: "u1", state: "closed", state_reason: "completed", draft: false, created_at: "t1", closed_at: "t2", merged_at: null, is_pr: false }] },
+      prsMerged: { "2026-12-15": [{ repo: "a/b", number: 6, title: "m", url: "u2", state: "closed", state_reason: null, draft: false, created_at: "t1", closed_at: "t2", merged_at: "t3", is_pr: true }] },
+    },
+  });
+  assert.deepEqual(r.metrics.issuesOpened["2026-12-15"], { "a/b": 2, "c/d": 1 });
+  assert.deepEqual(r.metrics.prsOpened["2026-12-15"], { "a/b": 1 });
+  assert.deepEqual(r.metrics.issuesClosed["2026-12-15"], [{ repo: "a/b", number: 5, title: "c", url: "u1", state: "closed", state_reason: "completed", created_at: "t1", closed_at: "t2" }]);
+  assert.deepEqual(r.metrics.prsMerged["2026-12-15"], [{ repo: "a/b", number: 6, title: "m", url: "u2", merged_at: "t3" }]);
+});
+
+test("pruneCache removes removed metrics and old untouched days while keeping recently fetched custom ranges", () => {
+  const now = Date.now(), old = now - 30 * 24 * 60 * 60 * 1000, keepAfter = now - 7 * 24 * 60 * 60 * 1000;
+  const stored = {
+    days: { "prsMerged:2026-12-15": [], "prsMerged:2024-01-01": [], "prsMerged:2024-06-01": [], "prsClosed:2026-12-15": [], "issuesAssigned:2026-12-15": [] },
+    fetchedAt: { "prsMerged:2026-12-15": now, "prsMerged:2024-01-01": old, "prsMerged:2024-06-01": now, "prsClosed:2026-12-15": now },
+    emptyAt: { "prsMerged:2024-01-01": old, "prsOpened:2024-06-02": now },
+  };
+  assert.equal(pruneCache(stored, "2025-12-15", keepAfter), true);
+  assert.deepEqual(Object.keys(stored.days).sort(), ["prsMerged:2024-06-01", "prsMerged:2026-12-15"]);
+  assert.deepEqual(Object.keys(stored.fetchedAt).sort(), ["prsMerged:2024-06-01", "prsMerged:2026-12-15"]);
+  assert.deepEqual(Object.keys(stored.emptyAt), ["prsOpened:2024-06-02"], "recent emptyAt on historical custom range is kept");
+  assert.equal(pruneCache(stored, "2025-12-15", keepAfter), false);
 });

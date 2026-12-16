@@ -16,12 +16,14 @@
   // request's counts: an older request answering late can only fill days the newer one
   // didn't fetch. `seq` is the request's order; `at` maps day -> its seq.
   function hold(held, answer, seq) {
-    const out = { metrics: {}, at: { ...held?.at } };
+    const out = { metrics: {}, at: { ...held?.at }, settled: new Set(held?.settled) };
     for (const m of new Set([...Object.keys(held?.metrics || {}), ...Object.keys(answer.metrics)])) out.metrics[m] = { ...held?.metrics[m] };
+    const settledSet = Array.isArray(answer.settled) ? new Set(answer.settled) : null;
     for (const d of answer.days) {
       if (out.at[d] > seq) continue;
       out.at[d] = seq;
-      for (const m of Object.keys(answer.metrics)) out.metrics[m][d] = answer.metrics[m][d] || [];
+      for (const m of Object.keys(answer.metrics)) out.metrics[m][d] = answer.metrics[m][d] ?? [];
+      if (settledSet) { if (settledSet.has(d)) out.settled.add(d); else out.settled.delete(d); }
     }
     return out;
   }
@@ -69,6 +71,7 @@
       r.running = true; onStatus(r);
       while (round === r) {
         const done = Object.keys(held?.at || {}).filter((d) => held.at[d] >= r.first);
+        if (r.quiet && held?.settled?.size) for (const d of held.settled) done.push(d);
         const ws = windows(), [piece] = plan(ws, [...done, ...r.failed]);
         if (!piece) break;
         const s = ++seq, live = new Set(ws[0]);
@@ -87,6 +90,13 @@
       if (round === r) onStatus(r);
     }
     return {
+      // Seeds held days from the server's cache (seq 0), so quiet loads render at once
+      // while fresh data loads in the background; any real fetch (seq >= 1) overwrites it.
+      seed(answer) {
+        if (!answer?.days?.length) return;
+        held = hold(held, answer, 0);
+        onAnswer(answer);
+      },
       start({ force = false, quiet = false } = {}) {
         round = { first: seq + 1, force, quiet, running: false, failed: new Set(), stale: [], pending: [], error: null };
         pump(round);

@@ -10,7 +10,7 @@ import { demoDaily, demoLive, demoRepos } from "./demo.mjs";
 import { createGitHub } from "./github.mjs";
 import { createRepoScanner } from "./repos.mjs";
 import Dates from "./public/dates.js";
-import { createActivity, API, daysBetween, shift, today } from "./activity.mjs";
+import { createActivity, API, daysBetween, shift, today, wireDaily, pruneCache } from "./activity.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const { MAX_RANGE_DAYS } = Dates;
@@ -85,12 +85,29 @@ function cacheFor(login) {
   // from one of those refetches once and is then settled like any other.
   const stored = raw.days && raw.fetchedAt ? raw : { days: raw, fetchedAt: {} };
   stored.emptyAt ||= {};
-  let timer = null;
-  const entry = { data: stored.days, fetchedAt: stored.fetchedAt, emptyAt: stored.emptyAt, save() { clearTimeout(timer); timer = setTimeout(() => fs.writeFileSync(file, JSON.stringify(stored)), 250); } };
+  const keepAfter = () => Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const pruned = pruneCache(stored, shift(today(), -MAX_RANGE_DAYS), keepAfter());
+  let timer = null, writing = false, dirty = false;
+  async function flush() {
+    if (writing) { dirty = true; return; }
+    writing = true;
+    const tmp = `${file}.tmp`;
+    try {
+      do {
+        dirty = false;
+        pruneCache(stored, shift(today(), -MAX_RANGE_DAYS), keepAfter());
+        await fs.promises.writeFile(tmp, JSON.stringify(stored));
+        await fs.promises.rename(tmp, file);
+      } while (dirty);
+    } catch (e) { console.log(`could not save day cache for ${login}: ${e.message}`); }
+    finally { writing = false; }
+  }
+  const entry = { data: stored.days, fetchedAt: stored.fetchedAt, emptyAt: stored.emptyAt, save() { clearTimeout(timer); timer = setTimeout(flush, 250); } };
+  if (pruned) entry.save();
   caches.set(login, entry);
   return entry;
 }
-const { dailyData } = createActivity({ cacheFor, laneFor, log: (m) => console.log(m) });
+const { dailyData, cachedDaily } = createActivity({ cacheFor, laneFor, log: (m) => console.log(m) });
 
 // ---------- live (GraphQL) ----------
 // Page size, retries and completeness checks live in live-search.mjs. The explicit sort
@@ -142,17 +159,23 @@ async function assignedIssues(c, user) {
   return issues;
 }
 
+const liveInflight = new Map();
 async function liveData(c, token) {
-  const user = await c.me();
-  const [issues, prs, reviewRequests] = await Promise.all([
-    assignedIssues(c, user),
-    searchAll(c, `author:${user} is:pr is:open`, PR_FRAG),
-    searchAll(c, `review-requested:${user} is:pr is:open`, PR_FRAG),
-  ]);
-  const data = { user, fetchedAt: new Date().toISOString(), issues, prs: prs.map(slimPr), reviewRequests: reviewRequests.map(slimPr) };
-  savedLive.set(token, data);
-  fs.promises.writeFile(liveFile(token), JSON.stringify(data), { mode: 0o600 }).catch((e) => console.log(`could not save live lists: ${e.message}`));
-  return data;
+  if (liveInflight.has(token)) return liveInflight.get(token);
+  const run = (async () => {
+    const user = await c.me();
+    const [issues, prs, reviewRequests] = await Promise.all([
+      assignedIssues(c, user),
+      searchAll(c, `author:${user} is:pr is:open`, PR_FRAG),
+      searchAll(c, `review-requested:${user} is:pr is:open`, PR_FRAG),
+    ]);
+    const data = { user, fetchedAt: new Date().toISOString(), issues, prs: prs.map(slimPr), reviewRequests: reviewRequests.map(slimPr) };
+    savedLive.set(token, data);
+    fs.promises.writeFile(liveFile(token), JSON.stringify(data), { mode: 0o600 }).catch((e) => console.log(`could not save live lists: ${e.message}`));
+    return data;
+  })().finally(() => liveInflight.delete(token));
+  liveInflight.set(token, run);
+  return run;
 }
 
 // ---------- local repos (owner only, repos.mjs) ----------
@@ -198,6 +221,7 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/api/repos") return send(res, 200, { repos: demoRepos });
       if (url.pathname === "/api/daily") {
         const to = url.searchParams.get("to") || today(), from = url.searchParams.get("from") || to, days = daysBetween(from, to);
+        if (url.searchParams.get("cached") === "1") return send(res, 200, { user: "octocat", from, to, today: today(), days: [], metrics: { issuesOpened: {}, issuesClosed: {}, prsOpened: {}, prsMerged: {} }, settled: [] });
         return send(res, 200, { user: "octocat", from, to, today: today(), days, metrics: demoDaily(days, today()) });
       }
       return send(res, 404, { error: "not found" });
@@ -247,15 +271,22 @@ const server = http.createServer(async (req, res) => {
         const to = url.searchParams.get("to") || today(), from = url.searchParams.get("from") || to;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) return send(res, 400, { error: "bad range" });
         if (daysBetween(from, to).length > MAX_RANGE_DAYS) return send(res, 400, { error: `range over ${MAX_RANGE_DAYS} days` });
-        return send(res, 200, await laneFor(await c.me()).whileUser(() => dailyData(c, from, to, url.searchParams.get("force") === "1")));
+        if (url.searchParams.get("cached") === "1") return send(res, 200, wireDaily(cachedDaily(await c.me(), from, to)));
+        return send(res, 200, wireDaily(await laneFor(await c.me()).whileUser(() => dailyData(c, from, to, url.searchParams.get("force") === "1"))));
       }
       return send(res, 404, { error: "not found" });
     }
 
+    const pub = path.join(ROOT, "public");
     let file = url.pathname === "/" ? "/index.html" : url.pathname;
-    file = path.join(ROOT, "public", path.normalize(file));
-    if (!file.startsWith(path.join(ROOT, "public")) || !fs.existsSync(file)) return send(res, 404, "not found", "text/plain");
-    return send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || "application/octet-stream");
+    file = path.join(pub, path.normalize(file));
+    if (!file.startsWith(pub + path.sep)) return send(res, 404, "not found", "text/plain");
+    let stat;
+    try { stat = await fs.promises.stat(file); } catch { return send(res, 404, "not found", "text/plain"); }
+    if (!stat.isFile()) return send(res, 404, "not found", "text/plain");
+    const etag = `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
+    if (req.headers["if-none-match"] === etag) { res.writeHead(304, { "Cache-Control": "no-cache", ETag: etag }); return res.end(); }
+    return send(res, 200, await fs.promises.readFile(file), MIME[path.extname(file)] || "application/octet-stream", { "Cache-Control": "no-cache", ETag: etag });
   } catch (e) {
     if (e.code === 429) {
       console.log(`${url.pathname}: ${e.message}`);

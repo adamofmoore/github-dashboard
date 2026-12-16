@@ -143,3 +143,36 @@ test("regression: Refresh re-searches only Today's days; settled days come from 
   for (let i = 0; i < 4; i++) { s.answer(s.asked[i]); await tick(); }
   assert.deepEqual(s.asked.map((q) => [q.from, q.to, q.force]), [["29", "30", true], ["28", "28", false], ["24", "27", false], ["01", "23", false]]);
 });
+
+test("seed renders cached days immediately for quiet loads while still refreshing unsettled days", async () => {
+  const w = { list: TILES() }, s = server(w);
+  const cachedDays = days(1, 30);
+  s.loader.seed({
+    days: cachedDays,
+    settled: days(1, 29),
+    metrics: { prsMerged: Object.fromEntries(cachedDays.map((d) => [d, [{ repo: "a/b" }]])) },
+  });
+  s.loader.start({ quiet: true });
+  assert.equal(s.loader.state(days(1, 30)), "ready", "cached tiles show immediately");
+  assert.deepEqual(s.asked.map((q) => [q.from, q.to]), [["30", "30"]], "only unsettled today is fetched");
+  s.answer(s.asked[0], 4); await tick();
+  assert.equal(s.loader.held.metrics.prsMerged["30"].length, 4, "fresh today overwrites seeded today");
+  assert.equal(s.loader.busy(), false);
+
+  // Subsequent 5-min quiet poll still refreshes today and skips settled days.
+  s.loader.start({ quiet: true });
+  assert.deepEqual(s.asked.slice(1).map((q) => [q.from, q.to]), [["30", "30"]]);
+  s.answer(s.asked[1], 5); await tick();
+  assert.equal(s.loader.held.metrics.prsMerged["30"].length, 5);
+
+  // Manual Refresh (non-quiet) still asks for all windows and shows loading until they land.
+  s.loader.start({ force: true });
+  assert.equal(s.loader.state(days(29, 30)), "loading");
+  assert.deepEqual([s.asked[2].from, s.asked[2].to, s.asked[2].force], ["29", "30", true]);
+});
+
+test("hold preserves per-repo count maps alongside item arrays", () => {
+  const held = hold(null, { days: ["10-25"], metrics: { issuesOpened: { "10-25": { "a/b": 3 } }, prsMerged: { "10-25": [{ repo: "a/b" }] } } }, 1);
+  assert.deepEqual(held.metrics.issuesOpened["10-25"], { "a/b": 3 });
+  assert.equal(held.metrics.prsMerged["10-25"].length, 1);
+});

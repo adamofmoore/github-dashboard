@@ -13,19 +13,30 @@ const branch = (name, { open = [], prs = open.length, date = "2026-12-15T15:21:0
 // A fake GitHub: `repos` maps "owner/name" to its branches. Like the real `refs(query:)`
 // it matches the number anywhere in the name, and pages with offset cursors.
 function github(repos, answer = () => {}) {
-  const calls = [];
+  const calls = [], preflights = [];
   const graphql = async (query) => {
+    const pre = [...query.matchAll(/(r\d+): repository\(owner:"([^"]+)", name:"([^"]+)"\) \{ refs\(refPrefix:"refs\/heads\/", first:(\d+)\)/g)]
+      .map((m) => ({ alias: m[1], repo: `${m[2]}/${m[3]}`, first: Number(m[4]) }));
+    if (pre.length) {
+      preflights.push(pre);
+      const override = answer(pre, preflights.length + calls.length, "preflight");
+      if (override instanceof Error) throw override;
+      return Object.fromEntries(pre.map((p) => {
+        const all = repos[p.repo] || [];
+        return [p.alias, { refs: { pageInfo: { hasNextPage: all.length > p.first }, nodes: all.slice(0, p.first).map((b) => ({ name: b.name })) } }];
+      }));
+    }
     const asks = [...query.matchAll(/(q\d+): repository\(owner:"([^"]+)", name:"([^"]+)"\) \{ refs\(refPrefix:"refs\/heads\/", query:"(\d+)", first:(\d+), after:(null|"\d+")\)/g)]
       .map((m) => ({ alias: m[1], repo: `${m[2]}/${m[3]}`, number: Number(m[4]), first: Number(m[5]), offset: m[6] === "null" ? 0 : Number(JSON.parse(m[6])) }));
     calls.push(asks);
-    const override = answer(asks, calls.length);
+    const override = answer(asks, preflights.length + calls.length, "issue");
     if (override instanceof Error) throw override;
     return Object.fromEntries(asks.map((a) => {
       const hits = (repos[a.repo] || []).filter((b) => b.name.includes(String(a.number))), end = a.offset + a.first;
       return [a.alias, { refs: { pageInfo: { hasNextPage: end < hits.length, endCursor: String(end) }, nodes: hits.slice(a.offset, end) } }];
     }));
   };
-  return { graphql, calls };
+  return { graphql, calls, preflights };
 }
 const issue = (number, repo = REPO) => ({ repo, number });
 
@@ -72,13 +83,34 @@ test("a branch name is escaped in its link", async () => {
   assert.equal((await startedWork([issue(12, "o/r")], gh.graphql)).get("o/r#12").branches[0].url, "https://github.com/o/r/tree/fix/12-what%3F%23now");
 });
 
+const many = (n = MORE + 1) => Array.from({ length: n }, (_, i) => branch(`chore/unrelated-${i}`));
+
 test("issues are asked about in chunks, across repos, each in its own repo", async () => {
   const issues = [...Array.from({ length: CHUNK + 5 }, (_, i) => issue(100 + i)), issue(7, "adamofmoore/foldhaus")];
-  const gh = github({ [REPO]: [branch("fix/129-last")], "adamofmoore/foldhaus": [branch("7-coach"), branch("fix/129-not-this-repo")] });
+  const gh = github({ [REPO]: [...many(), branch("fix/129-last")], "adamofmoore/foldhaus": [branch("7-coach"), branch("fix/129-not-this-repo")] });
   const started = await startedWork(issues, gh.graphql);
   assert.deepEqual(gh.calls.map((c) => c.length), [CHUNK, 6]);
   assert.deepEqual([...started.keys()], [`${REPO}#129`, "adamofmoore/foldhaus#7"]);
   assert.deepEqual(started.get(`${REPO}#129`).branches.map((b) => b.name), ["fix/129-last"]);
+});
+
+test("preflight skips per-issue queries when a repo has at most MORE branches and none match", async () => {
+  const issues = Array.from({ length: 30 }, (_, i) => issue(100 + i));
+  const gh = github({ [REPO]: [branch("main"), branch("chore/unrelated")] });
+  const started = await startedWork(issues, gh.graphql);
+  assert.equal(started.size, 0);
+  assert.equal(gh.preflights.length, 1);
+  assert.equal(gh.calls.length, 0);
+});
+
+test("preflight narrows a multi-issue repo to only issues whose number matches a branch name", async () => {
+  const issues = [...Array.from({ length: 30 }, (_, i) => issue(100 + i)), issue(7, "adamofmoore/foldhaus")];
+  const gh = github({ [REPO]: [branch("main"), branch("fix/129-last")], "adamofmoore/foldhaus": [branch("7-coach")] });
+  const started = await startedWork(issues, gh.graphql);
+  assert.equal(gh.preflights.length, 1);
+  assert.deepEqual(gh.preflights[0].map((p) => p.repo), [REPO]);
+  assert.deepEqual(gh.calls.map((c) => c.map((a) => `${a.repo}#${a.number}`)), [[`${REPO}#129`, "adamofmoore/foldhaus#7"]]);
+  assert.deepEqual([...started.keys()], [`${REPO}#129`, "adamofmoore/foldhaus#7"]);
 });
 
 test("a number matching more branches than one page holds is paged to the end", async () => {
@@ -102,25 +134,39 @@ test("a branch list that says there is more but does not advance fails instead o
 test("a request GitHub cannot run is retried in halves, down to one issue", async () => {
   const wentWrong = () => graphqlError([{ message: "Something went wrong while executing your query on 2026-10-22T15:12:44Z." }]);
   const logs = [];
-  const gh = github({ [REPO]: [branch("fix/103-x")] }, (asks) => (asks.length > 1 ? wentWrong() : undefined));
+  const gh = github({ [REPO]: [...many(), branch("fix/103-x")] }, (asks, _, kind) => (kind === "issue" && asks.length > 1 ? wentWrong() : undefined));
   const started = await startedWork([issue(101), issue(102), issue(103), issue(104)], gh.graphql, { log: (m) => logs.push(m) });
   assert.deepEqual([...started.keys()], [`${REPO}#103`]);
   assert.deepEqual(gh.calls.map((c) => c.length), [4, 2, 1, 1, 1, 1]);
   assert.equal(logs.length, 2);
 
-  const always = github({}, () => wentWrong());
+  const always = github({ [REPO]: many() }, (_, __, kind) => (kind === "issue" ? wentWrong() : undefined));
   await assert.rejects(startedWork([issue(101), issue(102)], always.graphql), /Something went wrong/);
+});
+
+test("a preflight query failure halves the batch and falls back to per-issue lookup for one repo", async () => {
+  const wentWrong = () => graphqlError([{ message: "Something went wrong while executing your query." }]);
+  const logs = [];
+  const gh = github(
+    { "o/a": [branch("fix/1-a")], "o/b": [branch("fix/2-b")] },
+    (_, __, kind) => (kind === "preflight" ? wentWrong() : undefined),
+  );
+  const started = await startedWork([issue(1, "o/a"), issue(10, "o/a"), issue(2, "o/b"), issue(20, "o/b")], gh.graphql, { log: (m) => logs.push(m) });
+  assert.deepEqual(gh.preflights.map((p) => p.length), [2, 1, 1]);
+  assert.deepEqual([...started.keys()], ["o/a#1", "o/b#2"]);
+  assert.equal(logs.length, 1);
 });
 
 test("any other failure passes through untouched, so a rejected token still signs the user out", async () => {
   const rejected = Object.assign(new Error("GitHub rejected the token"), { code: 401 });
   const gh = github({}, () => rejected);
   await assert.rejects(startedWork([issue(1), issue(2)], gh.graphql), (e) => e === rejected);
-  assert.equal(gh.calls.length, 1);
+  assert.equal(gh.preflights.length + gh.calls.length, 1);
 });
 
 test("a repository GitHub does not return fails the lookup instead of reading as no branches", async () => {
   await assert.rejects(startedWork([issue(1)], async () => ({ q0: null })), /no repository for trainerroad\/coconut-coast-unreal/);
+  await assert.rejects(startedWork([issue(1), issue(2)], async () => ({ r0: null })), /no repository for trainerroad\/coconut-coast-unreal/);
 });
 
 test("no issues, no requests", async () => {

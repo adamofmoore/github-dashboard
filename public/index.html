@@ -6,7 +6,9 @@
 <title>GitHub Dashboard</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
 <style>
 :root, :root[data-theme="dark"] {
   color-scheme:dark;
@@ -182,7 +184,8 @@ table { table-layout:fixed } th:first-child, td:first-child { width:auto } td.nu
 .band-head .band-blurb { grid-column:1 / -1; margin:0; font-size:12.5px; color:var(--muted); max-width:90ch }
 .band ol { list-style:none; margin:0; padding:0; border:1px solid var(--border); border-radius:8px; background:var(--surface); overflow:hidden }
 .band ol:empty { display:none }
-.band li { display:grid; grid-template-columns:4px 36px minmax(0,1fr); border-bottom:1px solid var(--grid) } .band li:last-child { border-bottom:0 }
+.band li { display:grid; grid-template-columns:4px 36px minmax(0,1fr); border-bottom:1px solid var(--grid); content-visibility:auto; contain-intrinsic-size:auto none auto 96px } .band li:last-child { border-bottom:0 }
+@supports not (content-visibility:auto) { .band li { contain:layout style paint } }
 .band li:hover { background:var(--hover) }
 .band .stripe { background:var(--zc) }
 .band .rank { align-self:start; padding:14px 0 0 12px; font-size:12px; font-weight:700; color:var(--muted); font-variant-numeric:tabular-nums }
@@ -263,7 +266,7 @@ table { table-layout:fixed } th:first-child, td:first-child { width:auto } td.nu
     <div class="tiles" id="tiles"></div>
     <details id="chartDetails"><summary>Show chart</summary>
     <div class="chart-wrap" id="chartWrap"><div class="chart-head"><div class="legend" id="legend"></div><div class="segs" id="chartSize"><button data-h="150">Compact</button><button data-h="280">Regular</button></div></div><svg id="chart" height="280" style="width:100%;display:block"></svg><div class="tip" id="tip"></div></div></details>
-    <details><summary>Show as table</summary><div id="chartTable"></div></details>
+    <details id="tableDetails"><summary>Show as table</summary><div id="chartTable"></div></details>
   </section>
 
   <div class="grid2">
@@ -353,6 +356,7 @@ const HIST_DAYS = 30;
 let chartH = store.get("chartH", 280);
 $("#chartDetails").open = store.get("chartOpen", false);
 $("#chartDetails").addEventListener("toggle", () => { store.set("chartOpen", $("#chartDetails").open); drawChart(currentRange().from, currentRange().to); });
+$("#tableDetails").addEventListener("toggle", () => { drawChartTable(currentRange().from, currentRange().to); });
 function renderChartSize() { document.querySelectorAll("#chartSize button").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.h) === chartH)); $("#chart").setAttribute("height", chartH); }
 document.querySelectorAll("#chartSize button").forEach((b) => b.onclick = () => { chartH = Number(b.dataset.h); store.set("chartH", chartH); renderChartSize(); drawChart(currentRange().from, currentRange().to); });
 renderChartSize();
@@ -409,11 +413,13 @@ function showLive(d) {
 async function loadSavedLive() {
   try { const d = await api("/api/live?saved=1"); if (!live && !d.none) showLive(d); } catch {}
 }
+let lastLiveAt = 0, lastDailyAt = 0, liveLoading = false, initialDailyLoading = false;
 async function loadLive(button) {
   if (button) { button.disabled = true; button.textContent = "Refreshing…"; }
-  try { showLive(await api("/api/live")); }
+  liveLoading = true;
+  try { showLive(await api("/api/live")); lastLiveAt = Date.now(); }
   catch (e) { setStatus("Live lists failed: " + e.message, true); }
-  finally { if (button) { button.disabled = false; button.textContent = "Refresh list"; } }
+  finally { liveLoading = false; if (button) { button.disabled = false; button.textContent = "Refresh list"; } }
 }
 // The days a window's numbers read: a single-day tile also compares against prevDay, up
 // to four days back with the work week on.
@@ -425,11 +431,21 @@ const loader = Loads.createLoader({
   windows: () => Loads.tileOrder(activeTile).map((id) => needs(...windowFor(id))),
   onAnswer: (d) => {
     daily = loader.held;
-    if (d) { const repos = new Set(); for (const m of Object.values(d.metrics)) for (const l of Object.values(m)) for (const i of l) repos.add(i.repo); noteRepos([...repos]); }
+    if (d) {
+      const repos = new Set();
+      for (const m of Object.values(d.metrics)) {
+        for (const v of Object.values(m)) {
+          if (Array.isArray(v)) { for (const i of v) repos.add(i.repo); }
+          else if (v) { for (const r of Object.keys(v)) repos.add(r); }
+        }
+      }
+      noteRepos([...repos]);
+    }
     renderDaily();
   },
   onStatus: (r) => {
     if (r.running) return setStatus(r.force ? "Refreshing activity" : "Loading activity", false, true);
+    lastDailyAt = Date.now();
     const at = `Updated ${new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})}`;
     const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
     if (r.error) setStatus(`Activity failed for ${plural(r.failed.size, "day")}: ${r.error.message}`, true);
@@ -441,6 +457,27 @@ const loader = Loads.createLoader({
 // A new load clears every stat to loading until its own days land; the timed poll is
 // quiet and keeps what is shown.
 function loadDaily(opts) { loader.start(opts); if (!opts?.quiet) renderDaily(); }
+// Hydrates cached days on page open in one round trip (zero GitHub calls), then starts
+// a quiet refresh so Today and any unsettled days update automatically right away.
+async function loadInitialDaily() {
+  initialDailyLoading = true;
+  const ws = Loads.tileOrder(activeTile).map((id) => needs(...windowFor(id)));
+  const allDays = ws.flat();
+  let from = allDays[0], to = allDays[0];
+  for (const d of allDays) { if (d < from) from = d; if (d > to) to = d; }
+  const spans = (daysBetween(from, to).length <= Dates.MAX_RANGE_DAYS
+    ? [[from, to]]
+    : Loads.plan(ws, []).map((p) => [p[0], p[p.length - 1]])
+  ).filter(([a, b]) => daysBetween(a, b).length <= Dates.MAX_RANGE_DAYS);
+  let seeded = false;
+  try {
+    const settled = await Promise.allSettled(spans.map(([a, b]) => api(`/api/daily?from=${a}&to=${b}&cached=1`)));
+    if (!loader.busy()) {
+      for (const r of settled) if (r.status === "fulfilled" && r.value.days?.length) { loader.seed(r.value); seeded = true; }
+    }
+  } finally { initialDailyLoading = false; }
+  if (!loader.busy()) { loadDaily({ quiet: seeded }); if (seeded) renderDaily(); }
+}
 
 // Work started on an open issue: its open PRs, and branches pushed for it with no PR yet.
 const workOn = (i) => i.linkedPrs.length + i.branches.length;
@@ -468,7 +505,7 @@ const countText = (list) => (Array.isArray(list) ? list.length : list === "faile
 const shownCount = (list) => (list === "loading" ? `<span class="sk sk-n">0</span>` : countText(list));
 const notLoaded = (list, rows) => (list === "failed" ? `<div class="empty">Couldn't load these. Refresh to try again.</div>` : skRows(rows));
 const inWindow = (iso, win) => { const k = dayKey(new Date(iso)); return k >= win[0] && k <= win[1]; };
-function renderLive() {
+function renderLive({ pickup = true } = {}) {
   if (!live) return;
   const win = windowFor(activeTile);
   const winLabel = fmtRange(win[0], win[1]);
@@ -501,7 +538,7 @@ function renderLive() {
   // "All" shows the open PRs at once and its merged rows as loading until they are.
   const shown = prSets[listFilter.prs], ready = Array.isArray(shown), prs = ready ? shown : listFilter.prs === "all" ? openPrs : [];
   $("#prList").innerHTML = (prs.length ? prTable(prs) : ready ? `<div class="empty">No pull requests here in the selected repos.</div>` : "") + (ready ? "" : notLoaded(shown, 3));
-  renderPickup();
+  if (pickup) renderPickup();
   const rr = live.reviewRequests.filter((p) => visible(p.repo));
   $("#rrSummary").textContent = `Waiting on my review (${rr.length})`;
   $("#rrList").innerHTML = rr.length ? prTable(rr) : `<div class="empty">No review requests.</div>`;
@@ -515,11 +552,32 @@ function prTable(prs) {
       <td><span class="${c}">${t}</span>${p.mergeable === "CONFLICTING" ? `<span class="pill bad">Conflicts</span>` : ""}${p.closes.map((i) => `<a class="pill" href="${i.url}"${tt(i.title)} target="_blank">Closes #${i.number}</a>`).join("")}${p.reviewers.map((r) => `<span class="pill">${esc(r)}</span>`).join("")}</td>
       <td class="num when lines">+${p.additions} −${p.deletions}</td><td class="num when">${ago(p.updated_at)}</td></tr>`; }).join("") + "</tbody></table>";
 }
-function countIn(metric, from, to) {
-  let n = 0; for (const d in daily.metrics[metric]) if (d >= from && d <= to) n += daily.metrics[metric][d].filter((i) => visible(i.repo)).length; return n;
+function entryCount(v) {
+  if (!v) return 0;
+  let n = 0;
+  if (Array.isArray(v)) { for (const i of v) if (visible(i.repo)) n++; }
+  else { for (const repo in v) if (visible(repo)) n += v[repo]; }
+  return n;
+}
+function dayVisibleCount(metric, day, cache) {
+  if (!cache) return entryCount(daily?.metrics[metric]?.[day]);
+  const k = `${metric}:${day}`;
+  let c = cache.get(k);
+  if (c === undefined) { c = entryCount(daily?.metrics[metric]?.[day]); cache.set(k, c); }
+  return c;
+}
+function countInDays(metric, days, cache) {
+  let n = 0;
+  for (const d of days) n += dayVisibleCount(metric, d, cache);
+  return n;
 }
 function itemsIn(metric, from, to) {
-  const out = []; for (const d in daily.metrics[metric]) if (d >= from && d <= to) for (const i of daily.metrics[metric][d]) if (visible(i.repo)) out.push({ ...i, day: d });
+  const out = [];
+  for (const d of daysBetween(from, to)) {
+    const list = daily?.metrics[metric]?.[d];
+    if (!Array.isArray(list)) continue;
+    for (const i of list) if (visible(i.repo)) out.push({ ...i, day: d });
+  }
   return out.sort((a,b) => b.day.localeCompare(a.day) || b.repo.localeCompare(a.repo));
 }
 function windowFor(id) {
@@ -534,18 +592,20 @@ function presetSelect() {
 }
 // Each stat shows its number as soon as this load has the days it reads, and shimmers
 // until then; a count a failed piece couldn't refresh shows dimmed, and none shows "–".
-function renderDaily() {
+function renderDaily({ withLive = true } = {}) {
   const r = currentRange();
+  const dayCounts = new Map();
   const windows = [["today","Today"],["yesterday","Yesterday"],["7d","Last 7 days"],["30d","Last 30 days"],["custom","Custom"]];
   $("#workWeek").checked = workWeek;
   $("#tiles").innerHTML = windows.map(([id, label]) => { const [from, to] = windowFor(id); const days = daysBetween(from, to), nDays = days.length, divDays = workWeek ? days.filter(isWorkDay).length : nDays;
-    const dates = "";
+    const st = stateOf(from, to);
+    const pd = nDays === 1 ? prevDay(from) : null;
     const customMeta = `<span class="datelink"><a href="#" data-pick="from">${fmtRangeDay(from, to)}</a> to <a href="#" data-pick="to">${fmtRangeDay(to, from)}</a><input type="date" id="from" value="${from}" max="${today()}" aria-label="From" tabindex="-1"><input type="date" id="to" value="${to}" max="${today()}" aria-label="To" tabindex="-1"></span>`;
     return `<div class="tile${id === "custom" ? " custom" : ""}" role="button" tabindex="0" data-tile="${id}" aria-pressed="${activeTile === id}">
-    <div class="label">${id === "custom" ? presetSelect() : `<span class="lt">${label}</span>`}<em>${id === "custom" ? customMeta + (workWeek && nDays > 1 ? ` · ${divDays} work day${divDays === 1 ? "" : "s"}` : "") : nDays > 1 ? (workWeek ? `${divDays} work day${divDays === 1 ? "" : "s"}` : `${nDays} days`) : fmtDay(from)}</em></div>${dates}
-    <div class="nums">${SERIES.map(([m, , col, short]) => { const st = stateOf(from, to); if (st === "loading") return skNum(short); if (st === "failed") return `<div class="n"><b>–</b><span>${short}</span><span class="avg">&nbsp;</span></div>`; const n = countIn(m, from, to); let tail = "&nbsp;", cls = "";
+    <div class="label">${id === "custom" ? presetSelect() : `<span class="lt">${label}</span>`}<em>${id === "custom" ? customMeta + (workWeek && nDays > 1 ? ` · ${divDays} work day${divDays === 1 ? "" : "s"}` : "") : nDays > 1 ? (workWeek ? `${divDays} work day${divDays === 1 ? "" : "s"}` : `${nDays} days`) : fmtDay(from)}</em></div>
+    <div class="nums">${SERIES.map(([m, , col, short]) => { if (st === "loading") return skNum(short); if (st === "failed") return `<div class="n"><b>–</b><span>${short}</span><span class="avg">&nbsp;</span></div>`; const n = countInDays(m, days, dayCounts); let tail = "&nbsp;", cls = "";
       if (nDays > 1) tail = divDays ? `${fmtAvg(n / divDays)}<em>/day</em>` : `<em>no work days</em>`;
-      else { const pd = prevDay(from), prev = countIn(m, pd, pd), d = n - prev; cls = d > 0 ? "up" : d < 0 ? "down" : "flat"; tail = `${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}<em> ${pd === shift(from, -1) ? "yday" : "prev"}</em>`; }
+      else { const prev = dayVisibleCount(m, pd, dayCounts), d = n - prev; cls = d > 0 ? "up" : d < 0 ? "down" : "flat"; tail = `${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}<em> ${pd === shift(from, -1) ? "yday" : "prev"}</em>`; }
       return `<div class="n${st === "old" ? " old" : ""}"${st === "old" ? ` title="Couldn't refresh this; showing the last count loaded"` : ""}><b>${n}</b><span>${short}</span><span class="avg ${cls}">${tail}</span></div>`; }).join("")}</div></div>`; }).join("");
   const pick = (id) => { if (activeTile === id) return; activeTile = id; store.set("activeTile", activeTile); renderDaily(); loader.nudge(); };
   document.querySelectorAll(".tile").forEach((b) => { b.onclick = (e) => { if (e.target.closest(".dates, .datelink, .preset")) return; pick(b.dataset.tile); }; b.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && !e.target.closest(".dates, .preset")) { e.preventDefault(); pick(b.dataset.tile); } }; });
@@ -562,17 +622,45 @@ function renderDaily() {
   };
   $("#from").onchange = $("#to").onchange = applyDates;
   document.querySelectorAll(".datelink a").forEach((a) => a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); const inp = $("#" + a.dataset.pick); if (inp.showPicker) inp.showPicker(); else inp.focus(); });
-  drawChart(r.from, r.to);
-  renderLive();
+  drawChart(r.from, r.to, dayCounts);
+  drawChartTable(r.from, r.to, dayCounts);
+  if (withLive && live) renderLive({ pickup: false });
 }
 
-function drawChart(from, to) {
-  if (!$("#chartDetails").open) return;
+let chartData = [];
+(function () {
+  const svg = $("#chart"), tip = $("#tip");
+  let lastRow = null;
+  svg.addEventListener("mousemove", (e) => {
+    const h = e.target.closest(".hit");
+    if (!h) { tip.style.display = "none"; lastRow = null; return; }
+    const row = chartData[+h.dataset.i];
+    if (!row) return;
+    if (row !== lastRow) {
+      lastRow = row;
+      tip.innerHTML = `<b>${fmtDay(row.day)}</b>` + SERIES.map(([, n, c], s) => `<div><span><span class="dot" style="background:${c}"></span>${n}</span><b>${row.vals[s]}</b></div>`).join("");
+    }
+    tip.style.display = "block";
+    const wr = $("#chartWrap").getBoundingClientRect();
+    tip.style.left = Math.min(e.clientX - wr.left + 14, wr.width - tip.offsetWidth - 4) + "px";
+    tip.style.top = (e.clientY - wr.top - 12) + "px";
+  });
+  svg.addEventListener("mouseleave", () => { tip.style.display = "none"; lastRow = null; });
+})();
+
+function chartSeries(from, to, dayCounts) {
   const days = daysBetween(from, to);
+  return { days, data: days.map((d) => ({ day: d, vals: SERIES.map(([m]) => dayVisibleCount(m, d, dayCounts)) })) };
+}
+
+function drawChart(from, to, dayCounts) {
+  if (!$("#chartDetails").open) return;
+  const { days, data } = chartSeries(from, to, dayCounts);
+  chartData = data;
   // Days still loading draw as 0, dimmed until they land.
   $("#chartWrap").classList.toggle("loading", loader.state(days) !== "ready");
-  const data = days.map((d) => ({ day: d, vals: SERIES.map(([m]) => (daily?.metrics[m]?.[d] || []).filter((i) => visible(i.repo)).length) }));
-  const max = Math.max(1, ...data.flatMap((r) => r.vals));
+  let max = 1;
+  for (const r of data) for (const v of r.vals) if (v > max) max = v;
   const svg = $("#chart"); const W = svg.clientWidth || 1000, H = chartH, padL = 34, padR = 10, padT = 14, padB = 24;
   const iw = W - padL - padR, ih = H - padT - padB;
   const group = iw / days.length; const gap = Math.max(2, group * 0.22); const bw = Math.max(1, (group - gap) / SERIES.length - 2);
@@ -591,26 +679,28 @@ function drawChart(from, to) {
   });
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = out;
   $("#legend").innerHTML = SERIES.map(([, n, c]) => `<span><span class="dot" style="background:${c}"></span>${n}</span>`).join("");
-  const tip = $("#tip");
-  svg.querySelectorAll(".hit").forEach((h) => {
-    h.onmouseenter = h.onmousemove = (e) => { const row = data[+h.dataset.i]; tip.style.display = "block";
-      tip.innerHTML = `<b>${fmtDay(row.day)}</b>` + SERIES.map(([, n, c], s) => `<div><span><span class="dot" style="background:${c}"></span>${n}</span><b>${row.vals[s]}</b></div>`).join("");
-      const wr = $("#chartWrap").getBoundingClientRect(); tip.style.left = Math.min(e.clientX - wr.left + 14, wr.width - tip.offsetWidth - 4) + "px"; tip.style.top = (e.clientY - wr.top - 12) + "px"; };
-    h.onmouseleave = () => tip.style.display = "none";
-  });
+}
+
+function drawChartTable(from, to, dayCounts) {
+  if (!$("#tableDetails").open) return;
+  const { data } = chartSeries(from, to, dayCounts);
   $("#chartTable").innerHTML = `<table><thead><tr><th>Day</th>${SERIES.map(([, n]) => `<th class="num">${n}</th>`).join("")}</tr></thead><tbody>` +
     data.map((r) => `<tr><td>${r.day}</td>${r.vals.map((v) => `<td class="num">${v}</td>`).join("")}</tr>`).join("") + "</tbody></table>";
 }
 
 
-document.querySelectorAll("#issueFilter button, #prFilter button").forEach((b) => b.onclick = () => { listFilter[b.closest("#issueFilter") ? "issues" : "prs"] = b.dataset.f; store.set("listFilter", listFilter); renderLive(); });
-$("#issueWin").onchange = (e) => { winOnly.issues = e.target.checked; store.set("winOnly", winOnly); renderLive(); };
-$("#prWin").onchange = (e) => { winOnly.prs = e.target.checked; store.set("winOnly", winOnly); renderLive(); };
+document.querySelectorAll("#issueFilter button, #prFilter button").forEach((b) => b.onclick = () => { listFilter[b.closest("#issueFilter") ? "issues" : "prs"] = b.dataset.f; store.set("listFilter", listFilter); renderLive({ pickup: false }); });
+$("#issueWin").onchange = (e) => { winOnly.issues = e.target.checked; store.set("winOnly", winOnly); renderLive({ pickup: false }); };
+$("#prWin").onchange = (e) => { winOnly.prs = e.target.checked; store.set("winOnly", winOnly); renderLive({ pickup: false }); };
 $("#workWeek").onchange = (e) => { workWeek = e.target.checked; store.set("workWeek", workWeek); renderDaily(); loader.nudge(); };
 $("#refresh").onclick = () => { loadLive(); loadDaily({ force: true }); };
 $("#pickupRefresh").onclick = () => loadLive($("#pickupRefresh"));
-window.addEventListener("resize", () => drawChart(currentRange().from, currentRange().to));
-function renderAll() { renderLive(); renderDaily(); }
+let resizeRaf = 0;
+window.addEventListener("resize", () => {
+  if (resizeRaf) return;
+  resizeRaf = requestAnimationFrame(() => { resizeRaf = 0; drawChart(currentRange().from, currentRange().to); });
+});
+function renderAll() { renderDaily({ withLive: false }); renderLive({ pickup: true }); }
 
 // ---------- pickup order ----------
 const { ZONES, zoneFor } = Triage;
@@ -658,9 +748,15 @@ async function start() {
   $("#who").textContent = st.login;
   $("#signout").style.display = st.owner ? "none" : "";
   if (st.owner) loadRepos();
-  loadSavedLive(); loadLive(); loadDaily();
+  lastLiveAt = lastDailyAt = Date.now();
+  loadSavedLive(); loadLive(); loadInitialDaily();
   setInterval(loadLive, 2 * 60 * 1000);
   setInterval(() => { if (!loader.busy()) loadDaily({ quiet: true }); }, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    if (!liveLoading && Date.now() - lastLiveAt >= 2 * 60 * 1000) loadLive();
+    if (!initialDailyLoading && !loader.busy() && Date.now() - lastDailyAt >= 5 * 60 * 1000) loadDaily({ quiet: true });
+  });
 }
 $("#deviceStart").onclick = async () => {
   try {
