@@ -38,8 +38,62 @@ export function belongsIn(metric, user, issue, isPr, fromKey, toKey) {
 export const FRESH_MS = 90 * 1000; // how long today's counts are reused
 export const CONFIRM_MS = 10 * 60 * 1000; // how far apart two unverifiable empty answers must be to settle a day
 export const CHECK_ITEMS = 5; // cached items read directly to test an empty answer
+const METRIC_KEYS = Object.keys(METRICS);
+const COUNT_ONLY_METRICS = new Set(["issuesOpened", "prsOpened"]);
+
+// Removes dead metrics (no longer in METRICS) and days older than cutoffDay from a stored cache.
+export function pruneCache(stored, cutoffDay) {
+  let pruned = false;
+  for (const bag of [stored.days, stored.fetchedAt, stored.emptyAt]) {
+    if (!bag) continue;
+    for (const k of Object.keys(bag)) {
+      const sep = k.indexOf(":");
+      const metric = sep >= 0 ? k.slice(0, sep) : "";
+      const day = sep >= 0 ? k.slice(sep + 1) : "";
+      if (!METRICS[metric] || day < cutoffDay) { delete bag[k]; pruned = true; }
+    }
+  }
+  return pruned;
+}
+
+// Shrinks a dailyData/cachedDaily payload for HTTP without changing the server cache
+// (stillInRange needs full slim items on disk). Opened metrics are only counted by repo
+// in the UI; closed/merged lists keep only the fields they render.
+export function wireDaily(result) {
+  const metrics = {};
+  for (const [metric, byDay] of Object.entries(result.metrics)) {
+    const out = {};
+    if (COUNT_ONLY_METRICS.has(metric)) {
+      for (const [day, list] of Object.entries(byDay)) {
+        const counts = {};
+        for (const it of list) counts[it.repo] = (counts[it.repo] || 0) + 1;
+        out[day] = counts;
+      }
+    } else if (metric === "prsMerged") {
+      for (const [day, list] of Object.entries(byDay)) {
+        out[day] = list.map((p) => ({ repo: p.repo, number: p.number, title: p.title, url: p.url, merged_at: p.merged_at }));
+      }
+    } else if (metric === "issuesClosed") {
+      for (const [day, list] of Object.entries(byDay)) {
+        out[day] = list.map((i) => ({ repo: i.repo, number: i.number, title: i.title, url: i.url, state: i.state, state_reason: i.state_reason, created_at: i.created_at, closed_at: i.closed_at }));
+      }
+    } else {
+      Object.assign(out, byDay);
+    }
+    metrics[metric] = out;
+  }
+  return { ...result, metrics };
+}
 
 export function createActivity({ cacheFor, laneFor, log = () => {} }) {
+  function isSettled(cache, day, tKey) {
+    if (day >= tKey) return false;
+    const end = endOfDay(day).getTime();
+    return METRIC_KEYS.every((m) => {
+      const k = `${m}:${day}`;
+      return (cache.fetchedAt[k] || 0) >= end && cache.data[k] !== undefined;
+    });
+  }
   // Whether items we already had still belong in the range, read from the issues
   // themselves rather than through search: true if one does, false only when every known
   // item was read and none does, null when that cannot be told (too many to read them
@@ -148,8 +202,23 @@ export function createActivity({ cacheFor, laneFor, log = () => {} }) {
       }));
       for (const d of days) if (!out[metric][d]) out[metric][d] = cache.data[`${metric}:${d}`] || [];
     }
-    return { user, from: fromKey, to: toKey, today: tKey, days, metrics: out, stale, pending };
+    const settled = days.filter((d) => isSettled(cache, d, tKey));
+    return { user, from: fromKey, to: toKey, today: tKey, days, metrics: out, stale, pending, settled };
   }
 
-  return { dailyData };
+  // Returns only the days already cached across all metrics, with zero GitHub calls.
+  // Uncached days are omitted so the client keeps showing skeletons for them.
+  function cachedDaily(user, fromKey, toKey) {
+    const cache = cacheFor(user), tKey = today();
+    const days = daysBetween(fromKey, toKey).filter((d) => METRIC_KEYS.every((m) => cache.data[`${m}:${d}`] !== undefined));
+    const out = {};
+    for (const metric of METRIC_KEYS) {
+      out[metric] = {};
+      for (const d of days) out[metric][d] = cache.data[`${metric}:${d}`];
+    }
+    const settled = days.filter((d) => isSettled(cache, d, tKey));
+    return { user, from: fromKey, to: toKey, today: tKey, days, metrics: out, stale: [], pending: [], settled };
+  }
+
+  return { dailyData, cachedDaily };
 }
