@@ -41,16 +41,22 @@ export const CHECK_ITEMS = 5; // cached items read directly to test an empty ans
 const METRIC_KEYS = Object.keys(METRICS);
 const COUNT_ONLY_METRICS = new Set(["issuesOpened", "prsOpened"]);
 
-// Removes dead metrics (no longer in METRICS) and days older than cutoffDay from a stored cache.
-export function pruneCache(stored, cutoffDay) {
+// Removes dead metrics (no longer in METRICS) and days older than cutoffDay from a stored
+// cache. Days older than cutoffDay that were touched at or after keepAfterMs (e.g. a
+// freshly viewed historical custom range) are kept so they settle and stay cached.
+export function pruneCache(stored, cutoffDay, keepAfterMs = 0) {
   let pruned = false;
-  for (const bag of [stored.days, stored.fetchedAt, stored.emptyAt]) {
-    if (!bag) continue;
-    for (const k of Object.keys(bag)) {
-      const sep = k.indexOf(":");
-      const metric = sep >= 0 ? k.slice(0, sep) : "";
-      const day = sep >= 0 ? k.slice(sep + 1) : "";
-      if (!METRICS[metric] || day < cutoffDay) { delete bag[k]; pruned = true; }
+  const bags = [stored.days, stored.fetchedAt, stored.emptyAt].filter(Boolean);
+  const keys = new Set();
+  for (const bag of bags) for (const k of Object.keys(bag)) keys.add(k);
+  for (const k of keys) {
+    const sep = k.indexOf(":");
+    const metric = sep >= 0 ? k.slice(0, sep) : "";
+    const day = sep >= 0 ? k.slice(sep + 1) : "";
+    const dead = !Object.hasOwn(METRICS, metric);
+    const touched = Math.max(stored.fetchedAt?.[k] || 0, stored.emptyAt?.[k] || 0);
+    if (dead || (day < cutoffDay && (!keepAfterMs || touched < keepAfterMs))) {
+      for (const bag of bags) if (k in bag) { delete bag[k]; pruned = true; }
     }
   }
   return pruned;

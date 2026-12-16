@@ -413,12 +413,13 @@ function showLive(d) {
 async function loadSavedLive() {
   try { const d = await api("/api/live?saved=1"); if (!live && !d.none) showLive(d); } catch {}
 }
-let lastLiveAt = 0, lastDailyAt = 0;
+let lastLiveAt = 0, lastDailyAt = 0, liveLoading = false, initialDailyLoading = false;
 async function loadLive(button) {
   if (button) { button.disabled = true; button.textContent = "Refreshing…"; }
+  liveLoading = true;
   try { showLive(await api("/api/live")); lastLiveAt = Date.now(); }
   catch (e) { setStatus("Live lists failed: " + e.message, true); }
-  finally { if (button) { button.disabled = false; button.textContent = "Refresh list"; } }
+  finally { liveLoading = false; if (button) { button.disabled = false; button.textContent = "Refresh list"; } }
 }
 // The days a window's numbers read: a single-day tile also compares against prevDay, up
 // to four days back with the work week on.
@@ -459,21 +460,23 @@ function loadDaily(opts) { loader.start(opts); if (!opts?.quiet) renderDaily(); 
 // Hydrates cached days on page open in one round trip (zero GitHub calls), then starts
 // a quiet refresh so Today and any unsettled days update automatically right away.
 async function loadInitialDaily() {
+  initialDailyLoading = true;
   const ws = Loads.tileOrder(activeTile).map((id) => needs(...windowFor(id)));
   const allDays = ws.flat();
   let from = allDays[0], to = allDays[0];
   for (const d of allDays) { if (d < from) from = d; if (d > to) to = d; }
-  const spans = daysBetween(from, to).length <= Dates.MAX_RANGE_DAYS
+  const spans = (daysBetween(from, to).length <= Dates.MAX_RANGE_DAYS
     ? [[from, to]]
-    : Loads.plan(ws, []).map((p) => [p[0], p[p.length - 1]]);
+    : Loads.plan(ws, []).map((p) => [p[0], p[p.length - 1]])
+  ).filter(([a, b]) => daysBetween(a, b).length <= Dates.MAX_RANGE_DAYS);
   let seeded = false;
   try {
-    const answers = await Promise.all(spans.map(([a, b]) => api(`/api/daily?from=${a}&to=${b}&cached=1`)));
+    const settled = await Promise.allSettled(spans.map(([a, b]) => api(`/api/daily?from=${a}&to=${b}&cached=1`)));
     if (!loader.busy()) {
-      for (const a of answers) if (a.days?.length) { loader.seed(a); seeded = true; }
+      for (const r of settled) if (r.status === "fulfilled" && r.value.days?.length) { loader.seed(r.value); seeded = true; }
     }
-  } catch {}
-  if (!loader.busy()) { loadDaily({ quiet: true }); if (seeded) renderDaily(); }
+  } finally { initialDailyLoading = false; }
+  if (!loader.busy()) { loadDaily({ quiet: seeded }); if (seeded) renderDaily(); }
 }
 
 // Work started on an open issue: its open PRs, and branches pushed for it with no PR yet.
@@ -627,14 +630,14 @@ function renderDaily({ withLive = true } = {}) {
 let chartData = [];
 (function () {
   const svg = $("#chart"), tip = $("#tip");
-  let lastIdx = -1;
+  let lastRow = null;
   svg.addEventListener("mousemove", (e) => {
     const h = e.target.closest(".hit");
-    if (!h) { tip.style.display = "none"; lastIdx = -1; return; }
-    const idx = +h.dataset.i, row = chartData[idx];
+    if (!h) { tip.style.display = "none"; lastRow = null; return; }
+    const row = chartData[+h.dataset.i];
     if (!row) return;
-    if (idx !== lastIdx) {
-      lastIdx = idx;
+    if (row !== lastRow) {
+      lastRow = row;
       tip.innerHTML = `<b>${fmtDay(row.day)}</b>` + SERIES.map(([, n, c], s) => `<div><span><span class="dot" style="background:${c}"></span>${n}</span><b>${row.vals[s]}</b></div>`).join("");
     }
     tip.style.display = "block";
@@ -642,7 +645,7 @@ let chartData = [];
     tip.style.left = Math.min(e.clientX - wr.left + 14, wr.width - tip.offsetWidth - 4) + "px";
     tip.style.top = (e.clientY - wr.top - 12) + "px";
   });
-  svg.addEventListener("mouseleave", () => { tip.style.display = "none"; lastIdx = -1; });
+  svg.addEventListener("mouseleave", () => { tip.style.display = "none"; lastRow = null; });
 })();
 
 function chartSeries(from, to, dayCounts) {
@@ -745,13 +748,14 @@ async function start() {
   $("#who").textContent = st.login;
   $("#signout").style.display = st.owner ? "none" : "";
   if (st.owner) loadRepos();
+  lastLiveAt = lastDailyAt = Date.now();
   loadSavedLive(); loadLive(); loadInitialDaily();
   setInterval(loadLive, 2 * 60 * 1000);
   setInterval(() => { if (!loader.busy()) loadDaily({ quiet: true }); }, 5 * 60 * 1000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
-    if (Date.now() - lastLiveAt >= 2 * 60 * 1000) loadLive();
-    if (!loader.busy() && Date.now() - lastDailyAt >= 5 * 60 * 1000) loadDaily({ quiet: true });
+    if (!liveLoading && Date.now() - lastLiveAt >= 2 * 60 * 1000) loadLive();
+    if (!initialDailyLoading && !loader.busy() && Date.now() - lastDailyAt >= 5 * 60 * 1000) loadDaily({ quiet: true });
   });
 }
 $("#deviceStart").onclick = async () => {

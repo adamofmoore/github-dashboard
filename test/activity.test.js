@@ -289,15 +289,16 @@ test("wireDaily compacts opened metrics to per-repo counts and strips unused fie
   assert.deepEqual(r.metrics.prsMerged["2026-12-15"], [{ repo: "a/b", number: 6, title: "m", url: "u2", merged_at: "t3" }]);
 });
 
-test("pruneCache removes removed metrics and days older than cutoff", () => {
+test("pruneCache removes removed metrics and old untouched days while keeping recently fetched custom ranges", () => {
+  const now = Date.now(), old = now - 30 * 24 * 60 * 60 * 1000, keepAfter = now - 7 * 24 * 60 * 60 * 1000;
   const stored = {
-    days: { "prsMerged:2026-12-15": [], "prsMerged:2024-01-01": [], "prsClosed:2026-12-15": [], "issuesAssigned:2026-12-15": [] },
-    fetchedAt: { "prsMerged:2026-12-15": 1, "prsMerged:2024-01-01": 1, "prsClosed:2026-12-15": 1 },
-    emptyAt: { "prsMerged:2024-01-01": 1 },
+    days: { "prsMerged:2026-12-15": [], "prsMerged:2024-01-01": [], "prsMerged:2024-06-01": [], "prsClosed:2026-12-15": [], "issuesAssigned:2026-12-15": [] },
+    fetchedAt: { "prsMerged:2026-12-15": now, "prsMerged:2024-01-01": old, "prsMerged:2024-06-01": now, "prsClosed:2026-12-15": now },
+    emptyAt: { "prsMerged:2024-01-01": old, "prsOpened:2024-06-02": now },
   };
-  assert.equal(pruneCache(stored, "2025-12-15"), true);
-  assert.deepEqual(Object.keys(stored.days), ["prsMerged:2026-12-15"]);
-  assert.deepEqual(Object.keys(stored.fetchedAt), ["prsMerged:2026-12-15"]);
-  assert.deepEqual(Object.keys(stored.emptyAt), []);
-  assert.equal(pruneCache(stored, "2025-12-15"), false);
+  assert.equal(pruneCache(stored, "2025-12-15", keepAfter), true);
+  assert.deepEqual(Object.keys(stored.days).sort(), ["prsMerged:2024-06-01", "prsMerged:2026-12-15"]);
+  assert.deepEqual(Object.keys(stored.fetchedAt).sort(), ["prsMerged:2024-06-01", "prsMerged:2026-12-15"]);
+  assert.deepEqual(Object.keys(stored.emptyAt), ["prsOpened:2024-06-02"], "recent emptyAt on historical custom range is kept");
+  assert.equal(pruneCache(stored, "2025-12-15", keepAfter), false);
 });

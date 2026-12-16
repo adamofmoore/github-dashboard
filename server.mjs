@@ -85,7 +85,8 @@ function cacheFor(login) {
   // from one of those refetches once and is then settled like any other.
   const stored = raw.days && raw.fetchedAt ? raw : { days: raw, fetchedAt: {} };
   stored.emptyAt ||= {};
-  const pruned = pruneCache(stored, shift(today(), -MAX_RANGE_DAYS));
+  const keepAfter = () => Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const pruned = pruneCache(stored, shift(today(), -MAX_RANGE_DAYS), keepAfter());
   let timer = null, writing = false, dirty = false;
   async function flush() {
     if (writing) { dirty = true; return; }
@@ -94,7 +95,7 @@ function cacheFor(login) {
     try {
       do {
         dirty = false;
-        pruneCache(stored, shift(today(), -MAX_RANGE_DAYS));
+        pruneCache(stored, shift(today(), -MAX_RANGE_DAYS), keepAfter());
         await fs.promises.writeFile(tmp, JSON.stringify(stored));
         await fs.promises.rename(tmp, file);
       } while (dirty);
