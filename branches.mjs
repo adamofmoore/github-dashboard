@@ -9,6 +9,7 @@ import { isGitHubQueryFailure } from "./live-search.mjs";
 export const CHUNK = 25;   // issues asked about per request, as small as a live-search page
 export const MATCHES = 20; // branches per issue on the first page; a number rarely matches more
 export const MORE = 100;   // per later page (GitHub's most), so #1 in a busy repo takes few requests
+export const PREFLIGHT_MIN = 2; // min unlinked issues in a repo before preflighting its branch names
 
 // True when the branch name carries the issue number where a person would put it: opening
 // a path segment (`1886-clip`, `perf/1886-clip`, GitHub's own "Create a branch" names) or
@@ -30,6 +31,49 @@ function queryFor(asks) {
   return `query{ ${asks.map((a, k) => { const [owner, name] = a.repo.split("/");
     return `q${k}: repository(owner:${JSON.stringify(owner)}, name:${JSON.stringify(name)}) { refs(refPrefix:"refs/heads/", query:"${a.number}", first:${a.after === null ? MATCHES : MORE}, after:${JSON.stringify(a.after)}) { pageInfo{ hasNextPage endCursor } nodes{ ${REF} } } }`; }).join("\n") } }`;
 }
+function preflightQueryFor(repos) {
+  return `query{ ${repos.map((repo, k) => { const [owner, name] = repo.split("/");
+    return `r${k}: repository(owner:${JSON.stringify(owner)}, name:${JSON.stringify(name)}) { refs(refPrefix:"refs/heads/", first:${MORE}) { pageInfo{ hasNextPage } nodes{ name } } }`; }).join("\n") } }`;
+}
+
+// For repos with multiple unlinked issues, fetch just branch names once (up to MORE).
+// Repos with <= MORE branches are filtered locally with namesIssue so only issues with
+// a matching branch need the heavier PR/commit lookup; larger repos fall back cleanly.
+async function filterByRepoBranches(issues, graphql, { chunk, log }) {
+  const byRepo = new Map();
+  for (const i of issues) {
+    if (!byRepo.has(i.repo)) byRepo.set(i.repo, []);
+    byRepo.get(i.repo).push(i);
+  }
+  const toPreflight = [], kept = new Set();
+  for (const [repo, list] of byRepo) {
+    if (list.length >= PREFLIGHT_MIN) toPreflight.push(repo);
+    else for (const i of list) kept.add(i);
+  }
+  let size = chunk;
+  while (toPreflight.length) {
+    const batch = toPreflight.splice(0, size);
+    let data;
+    try { data = await graphql(preflightQueryFor(batch)); }
+    catch (e) {
+      if (!isGitHubQueryFailure(e)) throw e;
+      if (batch.length === 1) { for (const i of byRepo.get(batch[0])) kept.add(i); continue; }
+      size = Math.floor(batch.length / 2);
+      log(`GitHub could not run a branch preflight for ${batch.length} repos; retrying ${size} at a time`);
+      toPreflight.unshift(...batch);
+      continue;
+    }
+    batch.forEach((repo, k) => {
+      const refs = data[`r${k}`]?.refs;
+      if (!refs) throw new Error(`GitHub returned no repository for ${repo} while looking up branches`);
+      const list = byRepo.get(repo);
+      if (refs.pageInfo?.hasNextPage) { for (const i of list) kept.add(i); return; }
+      const names = refs.nodes.map((n) => n.name);
+      for (const i of list) if (names.some((name) => namesIssue(name, i.number))) kept.add(i);
+    });
+  }
+  return issues.filter((i) => kept.has(i));
+}
 
 // issues: [{ repo, number }]. graphql(query) resolves to the response's `data`.
 // Resolves to a Map of "repo#number" -> { prs, branches } holding only the issues with
@@ -39,7 +83,9 @@ function queryFor(asks) {
 // throws rather than return a partial answer, so an issue never reads as not started
 // because its lookup failed.
 export async function startedWork(issues, graphql, { chunk = CHUNK, log = () => {} } = {}) {
-  const started = new Map(), asks = issues.map((i) => ({ repo: i.repo, number: i.number, after: null }));
+  if (!issues.length) return new Map();
+  const candidates = await filterByRepoBranches(issues, graphql, { chunk, log });
+  const started = new Map(), asks = candidates.map((i) => ({ repo: i.repo, number: i.number, after: null }));
   let size = chunk;
   while (asks.length) {
     const batch = asks.splice(0, size);
