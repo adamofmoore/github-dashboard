@@ -176,3 +176,20 @@ test("hold preserves per-repo count maps alongside item arrays", () => {
   assert.deepEqual(held.metrics.issuesOpened["10-25"], { "a/b": 3 });
   assert.equal(held.metrics.prsMerged["10-25"].length, 1);
 });
+
+test("quiet poll never skips client today even if server marked it settled, and forceAll forces every piece", async () => {
+  const w = { list: TILES() }, s = server(w);
+  const cachedDays = days(1, 30);
+  s.loader.seed({
+    days: cachedDays,
+    settled: days(1, 30), // e.g. server TZ ahead of browser TZ
+    metrics: { prsMerged: Object.fromEntries(cachedDays.map((d) => [d, [{ repo: "a/b" }]])) },
+  });
+  s.loader.start({ quiet: true });
+  assert.deepEqual(s.asked.map((q) => [q.from, q.to]), [["30", "30"]], "today is still refreshed");
+  s.answer(s.asked[0], 2); await tick();
+
+  s.loader.start({ force: true, forceAll: true });
+  for (let i = 1; i <= 4; i++) { s.answer(s.asked[i]); await tick(); }
+  assert.deepEqual(s.asked.slice(1).map((q) => q.force), [true, true, true, true]);
+});

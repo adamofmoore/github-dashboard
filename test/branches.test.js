@@ -174,3 +174,19 @@ test("no issues, no requests", async () => {
   assert.equal((await startedWork([], gh.graphql)).size, 0);
   assert.equal(gh.calls.length, 0);
 });
+
+test("deduplicates duplicate open PRs across branches and caches large repos to skip repeat preflight", async () => {
+  const gh = github({
+    [REPO]: [branch("fix/12-one", { open: [77] }), branch("fix/12-two", { open: [77] })],
+    "o/big": [...many(), branch("fix/5-big")],
+  });
+  const largeRepos = new Map();
+  const r1 = await startedWork([issue(12), issue(5, "o/big"), issue(6, "o/big")], gh.graphql, { largeRepos });
+  assert.equal(r1.get(`${REPO}#12`).prs.length, 1, "same PR from two branches is deduplicated");
+  assert.equal(gh.preflights.length, 1, "big repo preflighted once");
+  assert.ok(largeRepos.has("o/big"));
+
+  const r2 = await startedWork([issue(5, "o/big"), issue(6, "o/big")], gh.graphql, { largeRepos });
+  assert.equal(r2.get("o/big#5").branches[0].name, "fix/5-big");
+  assert.equal(gh.preflights.length, 1, "cached large repo skips redundant preflight");
+});

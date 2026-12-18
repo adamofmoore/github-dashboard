@@ -2,12 +2,13 @@
 // passes in the per-login cache and search lane, so the whole path from a search reply to
 // a cache write can be tested without starting a server.
 import { firstPage, restPages } from "./search.mjs";
+import Dates from "./public/dates.js";
 
 export const API = "https://api.github.com";
 
 // ---------- day math (local timezone, midnight to midnight) ----------
 const pad = (n) => String(n).padStart(2, "0");
-export const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const { dayKey, daysBetween, shift, today } = Dates;
 export const localDay = (iso) => dayKey(new Date(iso));
 export function startOfDay(key) { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d, 0, 0, 0, 0); }
 export function endOfDay(key) { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d, 23, 59, 59, 999); }
@@ -15,9 +16,6 @@ function offsetIso(d) {
   const off = -d.getTimezoneOffset(), sign = off >= 0 ? "+" : "-", a = Math.abs(off);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(Math.floor(a / 60))}:${pad(a % 60)}`;
 }
-export function daysBetween(from, to) { const out = []; for (let d = startOfDay(from); d <= startOfDay(to); d.setDate(d.getDate() + 1)) out.push(dayKey(d)); return out; }
-export function shift(key, n) { const d = startOfDay(key); d.setDate(d.getDate() + n); return dayKey(d); }
-export const today = () => dayKey(new Date());
 
 // ---------- metrics ----------
 export const METRICS = {
@@ -142,10 +140,17 @@ export function createActivity({ cacheFor, laneFor, log = () => {} }) {
   }
 
   // Writes a fetched range to the cache and returns what each day now shows.
-  function settle(cache, metric, result) {
+  // `startedAt` is when the search began, so a request sent before midnight cannot
+  // falsely settle that day if its response lands after midnight, and an older
+  // overlapping span cannot overwrite a newer fetch's counts.
+  function settle(cache, metric, result, startedAt = Date.now()) {
     const days = {}, pending = [];
     for (const { day, items, unconfirmed } of result) {
       const k = `${metric}:${day}`;
+      if ((cache.fetchedAt[k] || 0) > startedAt && cache.data[k] !== undefined) {
+        days[day] = cache.data[k];
+        continue;
+      }
       if (unconfirmed) {
         // Nothing could check this empty answer, and false ones come in bursts, so the
         // day settles only once another answer at least CONFIRM_MS later agrees. An
@@ -154,14 +159,14 @@ export function createActivity({ cacheFor, laneFor, log = () => {} }) {
         // later loads come back to confirm it.
         const after = (at) => (at !== undefined && (day >= today() || at >= endOfDay(day).getTime()) ? at : undefined);
         const prior = after(cache.emptyAt[k] ?? (cache.fetchedAt[k] && cache.data[k]?.length === 0 ? cache.fetchedAt[k] : undefined));
-        if (prior === undefined || Date.now() - prior < CONFIRM_MS) {
-          cache.emptyAt[k] = prior ?? Date.now(); delete cache.fetchedAt[k]; days[day] = cache.data[k] || [];
+        if (prior === undefined || startedAt - prior < CONFIRM_MS) {
+          cache.emptyAt[k] = prior ?? startedAt; delete cache.fetchedAt[k]; days[day] = cache.data[k] || [];
           if (days[day].length) pending.push(k); // showing saved items that may be gone
           continue;
         }
       }
       delete cache.emptyAt[k];
-      cache.data[k] = items; cache.fetchedAt[k] = Date.now(); days[day] = items;
+      cache.data[k] = items; cache.fetchedAt[k] = startedAt; days[day] = items;
     }
     return { days, stale: [], pending };
   }
@@ -179,7 +184,8 @@ export function createActivity({ cacheFor, laneFor, log = () => {} }) {
   const inflight = new Map();
   async function dailyData(c, fromKey, toKey, force, background = false) {
     const user = await c.me();
-    const cache = cacheFor(user), lane = laneFor(user);
+    const cacheKey = c.cacheKey || user;
+    const cache = cacheFor(cacheKey, user), lane = laneFor(user);
     const tKey = today(), days = daysBetween(fromKey, toKey), out = {}, stale = [], pending = [];
     for (const metric of Object.keys(METRICS)) {
       out[metric] = {};
@@ -190,13 +196,14 @@ export function createActivity({ cacheFor, laneFor, log = () => {} }) {
       const spans = [];
       for (const d of missing) { const last = spans[spans.length - 1]; if (last && daysBetween(last[1], d).length === 2) last[1] = d; else spans.push([d, d]); }
       await Promise.all(spans.map(async ([a, b]) => {
-        const key = `${user}:${metric}:${a}:${b}`;
+        const key = `${cacheKey}:${metric}:${a}:${b}`;
         if (!inflight.has(key)) {
           const prio = { background }, known = daysBetween(a, b).flatMap((d) => (cache.data[`${metric}:${d}`] || []).map((i) => ({ ...i, day: d })));
+          const startedAt = Date.now();
           // The job writes its result to the cache itself, once, and saves it, so the write
           // lands even if a later metric fails the request; every caller sharing it only
           // reads the outcome, so none can re-apply it over another's write.
-          const done = searchRange(c, metric, a, b, user, prio, known).then((result) => settle(cache, metric, result), (e) => kept(cache, metric, a, b, e)).finally(() => cache.save());
+          const done = searchRange(c, metric, a, b, user, prio, known).then((result) => settle(cache, metric, result, startedAt), (e) => kept(cache, metric, a, b, e)).finally(() => cache.save());
           inflight.set(key, { prio, done: done.finally(() => inflight.delete(key)) });
         }
         // Background searches yield to page requests, so a page request awaiting a fetch the
@@ -214,8 +221,8 @@ export function createActivity({ cacheFor, laneFor, log = () => {} }) {
 
   // Returns only the days already cached across all metrics, with zero GitHub calls.
   // Uncached days are omitted so the client keeps showing skeletons for them.
-  function cachedDaily(user, fromKey, toKey) {
-    const cache = cacheFor(user), tKey = today();
+  function cachedDaily(cacheKey, fromKey, toKey, user = cacheKey) {
+    const cache = cacheFor(cacheKey, user), tKey = today();
     const days = daysBetween(fromKey, toKey).filter((d) => METRIC_KEYS.every((m) => cache.data[`${m}:${d}`] !== undefined));
     const out = {};
     for (const metric of METRIC_KEYS) {

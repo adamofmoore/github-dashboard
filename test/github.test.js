@@ -46,3 +46,20 @@ test("a GraphQL penalty holds the same account's searches, across tokens", async
   assert.equal(await b.gh("https://api.github.com/search/issues?q=x").catch((e) => e.code), 429, "another token for the same login is held too");
   assert.deepEqual(gh.calls, ["/user", "/user", "/graphql"]);
 });
+
+test("fetch receives an AbortSignal timeout and drop() evicts cached clients", async () => {
+  let seenSignal = null;
+  const gh = createGitHub({
+    timeoutMs: 25,
+    fetch: (url, init) => {
+      seenSignal = init.signal;
+      return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
+    },
+  });
+  const c1 = gh.client("tok-timeout");
+  await assert.rejects(c1.me(), (e) => e?.name === "TimeoutError");
+  assert.ok(seenSignal instanceof AbortSignal);
+  assert.equal(gh.client("tok-timeout"), c1);
+  gh.drop("tok-timeout");
+  assert.notEqual(gh.client("tok-timeout"), c1, "dropped token gets a fresh client");
+});

@@ -10,6 +10,7 @@ export const CHUNK = 25;   // issues asked about per request, as small as a live
 export const MATCHES = 20; // branches per issue on the first page; a number rarely matches more
 export const MORE = 100;   // per later page (GitHub's most), so #1 in a busy repo takes few requests
 export const PREFLIGHT_MIN = 2; // min unlinked issues in a repo before preflighting its branch names
+export const LARGE_REPO_TTL_MS = 15 * 60 * 1000; // skip redundant preflight for >MORE-branch repos
 
 // True when the branch name carries the issue number where a person would put it: opening
 // a path segment (`1886-clip`, `perf/1886-clip`, GitHub's own "Create a branch" names) or
@@ -39,15 +40,15 @@ function preflightQueryFor(repos) {
 // For repos with multiple unlinked issues, fetch just branch names once (up to MORE).
 // Repos with <= MORE branches are filtered locally with namesIssue so only issues with
 // a matching branch need the heavier PR/commit lookup; larger repos fall back cleanly.
-async function filterByRepoBranches(issues, graphql, { chunk, log }) {
+async function filterByRepoBranches(issues, graphql, { chunk, log, largeRepos }) {
   const byRepo = new Map();
   for (const i of issues) {
     if (!byRepo.has(i.repo)) byRepo.set(i.repo, []);
     byRepo.get(i.repo).push(i);
   }
-  const toPreflight = [], kept = new Set();
+  const toPreflight = [], kept = new Set(), now = Date.now();
   for (const [repo, list] of byRepo) {
-    if (list.length >= PREFLIGHT_MIN) toPreflight.push(repo);
+    if (list.length >= PREFLIGHT_MIN && !(largeRepos && (largeRepos.get(repo) || 0) > now)) toPreflight.push(repo);
     else for (const i of list) kept.add(i);
   }
   let size = chunk;
@@ -67,7 +68,12 @@ async function filterByRepoBranches(issues, graphql, { chunk, log }) {
       const refs = data[`r${k}`]?.refs;
       if (!refs) throw new Error(`GitHub returned no repository for ${repo} while looking up branches`);
       const list = byRepo.get(repo);
-      if (refs.pageInfo?.hasNextPage) { for (const i of list) kept.add(i); return; }
+      if (refs.pageInfo?.hasNextPage) {
+        if (largeRepos) largeRepos.set(repo, Date.now() + LARGE_REPO_TTL_MS);
+        for (const i of list) kept.add(i);
+        return;
+      }
+      if (largeRepos) largeRepos.delete(repo);
       const names = refs.nodes.map((n) => n.name);
       for (const i of list) if (names.some((name) => namesIssue(name, i.number))) kept.add(i);
     });
@@ -82,9 +88,9 @@ async function filterByRepoBranches(issues, graphql, { chunk, log }) {
 // whose pull requests are all merged or closed is finished work and is left out. It
 // throws rather than return a partial answer, so an issue never reads as not started
 // because its lookup failed.
-export async function startedWork(issues, graphql, { chunk = CHUNK, log = () => {} } = {}) {
+export async function startedWork(issues, graphql, { chunk = CHUNK, log = () => {}, largeRepos = null } = {}) {
   if (!issues.length) return new Map();
-  const candidates = await filterByRepoBranches(issues, graphql, { chunk, log });
+  const candidates = await filterByRepoBranches(issues, graphql, { chunk, log, largeRepos });
   const started = new Map(), asks = candidates.map((i) => ({ repo: i.repo, number: i.number, after: null }));
   let size = chunk;
   while (asks.length) {
@@ -109,8 +115,12 @@ export async function startedWork(issues, graphql, { chunk = CHUNK, log = () => 
         const open = ref.open.nodes.map((p) => ({ repo: p.repository.nameWithOwner, number: p.number, title: p.title, url: p.url, draft: p.isDraft, state: p.state }));
         if (!open.length && ref.all.totalCount) continue;
         if (!started.has(key)) started.set(key, { prs: [], branches: [] });
-        if (open.length) started.get(key).prs.push(...open);
-        else started.get(key).branches.push({ name: ref.name, url: `https://github.com/${a.repo}/tree/${ref.name.split("/").map(encodeURIComponent).join("/")}`, updated_at: ref.target?.committedDate || null });
+        const entry = started.get(key);
+        if (open.length) {
+          for (const p of open) if (!entry.prs.some((x) => x.url === p.url)) entry.prs.push(p);
+        } else if (!entry.branches.some((x) => x.name === ref.name)) {
+          entry.branches.push({ name: ref.name, url: `https://github.com/${a.repo}/tree/${ref.name.split("/").map(encodeURIComponent).join("/")}`, updated_at: ref.target?.committedDate || null });
+        }
       }
       const { hasNextPage, endCursor } = refs.pageInfo;
       if (!hasNextPage) return;
