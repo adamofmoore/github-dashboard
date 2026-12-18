@@ -11,14 +11,14 @@ mkdir -p cache
 needs_restart=0
 [ "${1:-}" = "--restart" ] && needs_restart=1
 if [ "$needs_restart" -eq 0 ] && [ -f "$PID_FILE" ]; then
-  if find . -maxdepth 1 -name '*.mjs' -newer "$PID_FILE" 2>/dev/null | grep -q .; then
+  if find . -maxdepth 1 -name '*.mjs' -newer "$PID_FILE" 2>/dev/null | grep -q . || [ public/dates.js -nt "$PID_FILE" ]; then
     needs_restart=1
   fi
 fi
 
 if [ "$needs_restart" -eq 1 ] && [ -f "$PID_FILE" ]; then
   old_pid=$(cat "$PID_FILE" 2>/dev/null)
-  if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+  if [ -n "$old_pid" ] && ps -p "$old_pid" -o args= 2>/dev/null | grep -q 'server\.mjs'; then
     kill "$old_pid" 2>/dev/null
     for _ in $(seq 1 20); do kill -0 "$old_pid" 2>/dev/null || break; sleep 0.1; done
   fi

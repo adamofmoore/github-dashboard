@@ -220,3 +220,27 @@ test("large JSON responses are gzipped when client sends Accept-Encoding: gzip",
   const decoded = JSON.parse(zlib.gunzipSync(res.body).toString("utf8"));
   assert.equal(decoded.days.length, 30);
 });
+
+test("Host credential smuggling, malformed URLs, LAN loopback rebinding, and non-object/non-string JSON payloads are safely rejected", async (t) => {
+  const { port } = await startServer(t, { demo: true });
+  const credHost = await rawRequest(port, "GET", "/api/auth/status", { Host: `localhost:123@evil.com` });
+  assert.equal(credHost.status, 403);
+
+  const badUrl = await rawRequest(port, "GET", "//[::1", { Host: `localhost:${port}` });
+  assert.equal(badUrl.status, 400);
+
+  const lan = await startServer(t, {
+    host: "0.0.0.0",
+    ownerToken: "tok_owner",
+    fetch: async () => new Response(JSON.stringify({ login: "alice" }), { status: 200 }),
+  });
+  const foreignHost = await rawRequest(lan.port, "GET", "/api/auth/status", { Host: `rebind.evil.com:${lan.port}` });
+  assert.equal(foreignHost.status, 200);
+  assert.equal(JSON.parse(foreignHost.body).loggedIn, false, "foreign Host must not inherit loopback ownerToken even on HOST=0.0.0.0");
+
+  const nullJson = await rawRequest(lan.port, "POST", "/api/auth/token", { Host: `localhost:${lan.port}`, "Content-Type": "application/json" }, "null");
+  assert.equal(nullJson.status, 400);
+
+  const arrayToken = await rawRequest(lan.port, "POST", "/api/auth/token", { Host: `localhost:${lan.port}`, "Content-Type": "application/json" }, '{"token":["abc"]}');
+  assert.equal(arrayToken.status, 400);
+});

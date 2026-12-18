@@ -45,9 +45,13 @@ export function parseDayRange(from, to, maxDays = MAX_RANGE_DAYS) {
 
 function hostOf(header) {
   if (!header) return "";
-  const h = String(header).trim().toLowerCase();
-  if (h.startsWith("[")) { const end = h.indexOf("]"); return end > 1 ? h.slice(1, end) : ""; }
-  return h.split(":")[0];
+  const h = String(header).trim();
+  if (!h || /[\s/@?#\\]/.test(h)) return "";
+  try {
+    const u = new URL(`http://${h}`);
+    if (u.username || u.password || u.pathname !== "/" || u.search || u.hash) return "";
+    return u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  } catch { return ""; }
 }
 
 function safePart(s) { return String(s || "user").replace(/[^a-zA-Z0-9._-]/g, "_"); }
@@ -98,7 +102,7 @@ export function createDashboardServer({
     const sid = cookie(req, "ghdash");
     if (sid && sessions[sid]) return { ...sessions[sid], sid };
     const ip = req.socket.remoteAddress;
-    if (ownerToken && (ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1")) return { token: ownerToken, owner: true };
+    if (ownerToken && (ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1") && allowedHostSet.has(hostOf(req.headers.host))) return { token: ownerToken, owner: true };
     return null;
   }
   function newSession(res, token, login) {
@@ -340,8 +344,11 @@ export function createDashboardServer({
   async function readJson(req) {
     const raw = await readBody(req);
     if (!raw) return {};
-    try { return JSON.parse(raw); }
+    let parsed;
+    try { parsed = JSON.parse(raw); }
     catch { throw Object.assign(new Error("invalid json"), { code: 400 }); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw Object.assign(new Error("invalid json"), { code: 400 });
+    return parsed;
   }
 
   function checkPostCsrf(req) {
@@ -358,15 +365,18 @@ export function createDashboardServer({
   }
 
   const server = http.createServer(async (req, res) => {
-    if (strictHost && !allowedHostSet.has(hostOf(req.headers.host))) {
-      return send(req, res, 403, { error: "forbidden host" });
-    }
-    const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    let url = null;
     let activeToken = null;
     try {
+      const reqHost = hostOf(req.headers.host);
+      if (strictHost && !allowedHostSet.has(reqHost)) {
+        return await send(req, res, 403, { error: "forbidden host" });
+      }
+      try { url = new URL(req.url, `http://${reqHost ? req.headers.host.trim() : "localhost"}`); }
+      catch { return await send(req, res, 400, { error: "bad request url" }); }
       if (req.method === "POST") {
         const csrfErr = checkPostCsrf(req);
-        if (csrfErr) return send(req, res, csrfErr.code, { error: csrfErr.error });
+        if (csrfErr) return await send(req, res, csrfErr.code, { error: csrfErr.error });
       }
       if (demo && url.pathname.startsWith("/api/")) {
         if (url.pathname === "/api/auth/status" || url.pathname === "/api/me") return send(req, res, 200, { loggedIn: true, login: "octocat", owner: true, deviceFlow: false });
@@ -412,7 +422,7 @@ export function createDashboardServer({
       }
       if (url.pathname === "/api/auth/token" && req.method === "POST") {
         const { token } = await readJson(req);
-        if (!token || !/^[\w-]+$/.test(token)) return send(req, res, 400, { error: "Paste a GitHub token" });
+        if (typeof token !== "string" || !/^[\w-]+$/.test(token)) return send(req, res, 400, { error: "Paste a GitHub token" });
         try { const login = await client(token).me(); newSession(res, token, login); if (enableWarm) setTimeout(warm, 100); return send(req, res, 200, { status: "ok", login }); }
         catch (e) { if (e.code === 401) { drop(token); return send(req, res, 401, { error: "GitHub rejected that token" }); } drop(token); throw e; }
       }
@@ -462,20 +472,22 @@ export function createDashboardServer({
       return send(req, res, 200, await fs.promises.readFile(file), MIME[path.extname(file)] || "application/octet-stream", { "Cache-Control": "no-cache", ETag: etag });
     } catch (e) {
       if (e.code === 429) {
-        log(`${url.pathname}: ${e.message}`);
-        return send(req, res, 429, { error: e.message, until: e.until }, "application/json", { "Retry-After": String(Math.max(Math.ceil((e.until - Date.now()) / 1000), 1)) });
+        log(`${url?.pathname || req.url}: ${e.message}`);
+        return await send(req, res, 429, { error: e.message, until: e.until }, "application/json", { "Retry-After": String(Math.max(Math.ceil((e.until - Date.now()) / 1000), 1)) });
       }
-      if (e.code === 400 || e.code === 413) return send(req, res, e.code, { error: e.message }, "application/json", e.code === 413 ? { Connection: "close" } : {});
+      if (e.code === 400 || e.code === 413) return await send(req, res, e.code, { error: e.message }, "application/json", e.code === 413 ? { Connection: "close" } : {});
       console.error(e);
-      if (e.code === 401) { if (activeToken) drop(activeToken); return send(req, res, 401, { error: "Sign in with GitHub first" }); }
-      return send(req, res, 500, { error: String(e.message || e) });
+      if (e.code === 401) { if (activeToken) drop(activeToken); return await send(req, res, 401, { error: "Sign in with GitHub first" }); }
+      return await send(req, res, 500, { error: String(e.message || e) });
     }
   });
 
   async function shutdown() {
     for (const t of warmTimers) { clearTimeout(t); clearInterval(t); }
+    const closing = new Promise((r) => server.close(r));
+    server.closeIdleConnections?.();
+    await closing;
     await flushAll();
-    await new Promise((r) => server.close(r));
   }
 
   return { server, flushAll, shutdown };
