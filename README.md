@@ -63,7 +63,7 @@ cd github-dashboard
 
 ## Share with others
 
-Others sign in with their own GitHub account and see their own numbers. Their token is stored in `cache/sessions.json` on this machine (mode 600).
+Others sign in with their own GitHub account and see their own numbers. Their token is stored in `cache/sessions.json` on this machine (mode 600). Put the server behind HTTPS (e.g. Tailscale Serve or a local TLS proxy) before sharing tokens over a network; plain HTTP sends tokens in cleartext.
 
 1. Put the server on the network: `HOST=0.0.0.0 ./start.sh`, then share `http://<your-lan-ip>:4747`.
 2. Pick a sign-in method:
@@ -82,6 +82,7 @@ All optional. Put them in a `.env` file next to `start.sh`.
 | Setting | What it does |
 |---|---|
 | `HOST=0.0.0.0` | Accept sign-ins from the network. Default `127.0.0.1`. |
+| `ALLOWED_HOSTS` | Optional comma-separated extra hostnames allowed when `HOST` is loopback (behind a reverse proxy). |
 | `PORT=4747` | The port the server listens on. |
 | `GITHUB_CLIENT_ID` | Enables one-click device-flow sign-in. |
 | `REPO_ROOTS=~,~/Studio` | Comma-separated folders scanned for local clones (depth 6). |
@@ -131,9 +132,9 @@ The list refetches every 2 minutes, and **Refresh list** pulls it now. `node --t
 
 <br>
 
-- Past days cache per user in `cache/days-<login>.json`. Today is refetched at most every 90s.
+- Past days cache per token in `cache/days-<login>-<hash>.json` (mode 600). Today is refetched at most every 90s.
 - A past day is only reused once it was fetched *after* that day ended, so a day first cached mid-evening is refetched once and then settles.
-- A background loop keeps the last 90 days warm for every signed-in user.
+- A background loop keeps the last 370 days warm for every signed-in user.
 - Repo filter, preset, custom range, and theme live in the browser's localStorage.
 
 </details>

@@ -302,3 +302,43 @@ test("pruneCache removes removed metrics and old untouched days while keeping re
   assert.deepEqual(Object.keys(stored.emptyAt), ["prsOpened:2024-06-02"], "recent emptyAt on historical custom range is kept");
   assert.equal(pruneCache(stored, "2025-12-15", keepAfter), false);
 });
+
+test("regression: a fetch started before midnight does not settle that day if the reply lands after midnight", async (t) => {
+  const day = "2026-10-21";
+  const beforeMidnight = endOfDay(day).getTime() - 2000;
+  t.mock.timers.enable({ apis: ["Date"], now: beforeMidnight });
+  let ticked = false;
+  const d = dashboard((url) => {
+    if (!ticked) { ticked = true; t.mock.timers.tick(5000); } // first metric reply arrives 3s after midnight
+    return searchOf(url).includes("merged") ? found(MERGED_PR) : found(CLOSED_ISSUE);
+  });
+  const r = await d.dailyData(d.c, day, day, true, true);
+  assert.equal(d.cache.fetchedAt[`issuesOpened:${day}`], beforeMidnight, "stamped with request start time before midnight");
+  assert.equal(r.settled.includes(day), false, "day is not falsely marked settled from pre-midnight data");
+});
+
+test("regression: an older overlapping span finishing later does not overwrite a newer fetch's counts", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  let releaseOld, markStarted, paused = false;
+  const oldStarted = new Promise((r) => (markStarted = r));
+  const d = dashboard((url) => (searchOf(url).includes("merged") ? found(MERGED_PR) : EMPTY));
+  const origGh = d.c.gh.bind(d.c);
+  d.c.gh = async (url, init, prio) => {
+    const q = searchOf(url);
+    if (!paused && q.includes("merged") && q.includes(`${shift(MERGED_DAY, -1)}T`)) {
+      paused = true;
+      markStarted();
+      await new Promise((r) => (releaseOld = r));
+      return EMPTY;
+    }
+    return origGh(url, init, prio);
+  };
+  const older = d.dailyData(d.c, shift(MERGED_DAY, -1), MERGED_DAY, true, true);
+  await oldStarted;
+  t.mock.timers.tick(5000);
+  await d.dailyData(d.c, MERGED_DAY, MERGED_DAY, true, false);
+  assert.equal(d.cache.data[`prsMerged:${MERGED_DAY}`].length, 1);
+  releaseOld();
+  await older;
+  assert.equal(d.cache.data[`prsMerged:${MERGED_DAY}`].length, 1, "newer fetch stays intact");
+});

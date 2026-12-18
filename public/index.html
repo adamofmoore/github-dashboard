@@ -256,7 +256,7 @@ table { table-layout:fixed } th:first-child, td:first-child { width:auto } td.nu
     <div class="spacer"></div>
     <span id="status" class="status busy">Loading</span>
     <div class="segs" id="theme"><button data-t="dark" aria-pressed="true">Dark</button><button data-t="light">Light</button></div>
-    <button id="refresh">Refresh</button>
+    <button id="refresh" title="Refresh today and live lists (Shift+click to recheck cached past days)">Refresh</button>
     <button id="signout" style="display:none">Sign out</button>
   </div>
 
@@ -340,7 +340,13 @@ if (legacyExcluded.size && store.get("legacySelectedRepos", null) === null) {
 const savedSelection = store.get("selectedRepos", legacyExcluded.size ? store.get("legacySelectedRepos", []) : null);
 let selectedRepos = savedSelection === null ? null : new Set(savedSelection.map((r) => r.toLowerCase()));
 const saveRepos = () => store.set("selectedRepos", selectedRepos === null ? null : [...selectedRepos]);
-let customRange = store.get("customRange", { from: shift(today(), -6), to: today() });
+function clampRange(r) {
+  const from = r.from <= r.to ? r.from : r.to, to = r.from <= r.to ? r.to : r.from;
+  const minFrom = shift(to, -(Dates.MAX_RANGE_DAYS - 1));
+  return from < minFrom ? { from: minFrom, to, clamped: true } : { from, to, clamped: false };
+}
+let customRange = clampRange(store.get("customRange", { from: shift(today(), -6), to: today() }));
+customRange = { from: customRange.from, to: customRange.to };
 // A quick pick (dates.js PRESETS) rolls with today; null means the fixed dates above.
 let customPreset = store.get("customPreset", null);
 const customWindow = () => (customPreset && Dates.presetRange(customPreset, today())) || customRange;
@@ -482,8 +488,8 @@ async function loadInitialDaily() {
 // Work started on an open issue: its open PRs, and branches pushed for it with no PR yet.
 const workOn = (i) => i.linkedPrs.length + i.branches.length;
 function inflightIssue(i) { return workOn(i) > 0; }
-const workPills = (i) => i.linkedPrs.map((p) => `<a class="pill flight" href="${p.url}"${tt(p.title)} target="_blank">PR #${p.number}${p.draft ? " draft" : ""}</a>`).join("") +
-  i.branches.map((b) => `<a class="pill flight branch" href="${esc(b.url)}"${tt(`Branch ${b.name}, no pull request yet${b.updated_at ? `. Last commit ${ago(b.updated_at)} ago` : ""}`)} target="_blank">Branch ${esc(b.name)}</a>`).join("");
+const workPills = (i) => i.linkedPrs.map((p) => `<a class="pill flight" href="${esc(p.url)}"${tt(p.title)} target="_blank" rel="noopener">PR #${p.number}${p.draft ? " draft" : ""}</a>`).join("") +
+  i.branches.map((b) => `<a class="pill flight branch" href="${esc(b.url)}"${tt(`Branch ${b.name}, no pull request yet${b.updated_at ? `. Last commit ${ago(b.updated_at)} ago` : ""}`)} target="_blank" rel="noopener">Branch ${esc(b.name)}</a>`).join("");
 function prPhase(p) {
   if (p.draft) return ["Draft", "pill"];
   if (p.checks === "FAILURE" || p.checks === "ERROR") return ["Checks failing", "pill bad"];
@@ -519,10 +525,12 @@ function renderLive({ pickup = true } = {}) {
   $("#issueSub").textContent = winOnly.issues ? `${winLabel}: open items updated in window, closed items closed in window` : `${inflight.length} in flight, ${openIssues.length - inflight.length} not started, ${countText(closedIssues)} closed in ${HIST_DAYS}d`;
   document.querySelectorAll("#issueFilter button").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.f === listFilter.issues); b.innerHTML = `${{open:"Open",inflight:"In flight",closed:"Closed"}[b.dataset.f]} ${shownCount(issueSets[b.dataset.f])}`; });
   const issues = issueSets[listFilter.issues];
-  $("#issueList").innerHTML = !Array.isArray(issues) ? notLoaded(issues, 6) : issues.length ? `<table><thead><tr><th>Issue</th><th>Progress</th><th class="num">${listFilter.issues === "closed" ? "Closed" : "Updated"}</th></tr></thead><tbody>` +
-    issues.map((i) => `<tr><td><div class="item"><span class="repo">${esc(i.repo)} #${i.number}</span><a class="title" href="${i.url}"${tt(i.title)} target="_blank">${esc(i.title)}</a></div></td>
+  const issueEl = $("#issueList"), issueScroll = issueEl.scrollTop;
+  issueEl.innerHTML = !Array.isArray(issues) ? notLoaded(issues, 6) : issues.length ? `<table><thead><tr><th>Issue</th><th>Progress</th><th class="num">${listFilter.issues === "closed" ? "Closed" : "Updated"}</th></tr></thead><tbody>` +
+    issues.map((i) => `<tr><td><div class="item"><span class="repo">${esc(i.repo)} #${i.number}</span><a class="title" href="${esc(i.url)}"${tt(i.title)} target="_blank" rel="noopener">${esc(i.title)}</a></div></td>
       <td>${i.state === "closed" ? `<span class="pill">${i.state_reason === "not_planned" ? "Not planned" : "Closed"}</span>` : inflightIssue(i) ? workPills(i) :`<span class="pill">Not started</span>`}${(i.labels || []).map((l) => `<span class="pill">${esc(l.name)}</span>`).join("")}</td>
       <td class="num when">${ago(i.closed_at && i.state === "closed" ? i.closed_at : i.updated_at || i.created_at)}</td></tr>`).join("") + "</tbody></table>" : `<div class="empty">Nothing here in the selected repos.</div>`;
+  issueEl.scrollTop = issueScroll;
 
   const openPrs = live.prs.filter((p) => visible(p.repo) && (!winOnly.prs || inWindow(p.updated_at, win))).sort((a,b) => b.updated_at.localeCompare(a.updated_at));
   const drafts = openPrs.filter((p) => p.draft).length;
@@ -537,7 +545,9 @@ function renderLive({ pickup = true } = {}) {
   if (!daily) $("#status").textContent = "Loading activity";
   // "All" shows the open PRs at once and its merged rows as loading until they are.
   const shown = prSets[listFilter.prs], ready = Array.isArray(shown), prs = ready ? shown : listFilter.prs === "all" ? openPrs : [];
-  $("#prList").innerHTML = (prs.length ? prTable(prs) : ready ? `<div class="empty">No pull requests here in the selected repos.</div>` : "") + (ready ? "" : notLoaded(shown, 3));
+  const prEl = $("#prList"), prScroll = prEl.scrollTop;
+  prEl.innerHTML = (prs.length ? prTable(prs) : ready ? `<div class="empty">No pull requests here in the selected repos.</div>` : "") + (ready ? "" : notLoaded(shown, 3));
+  prEl.scrollTop = prScroll;
   if (pickup) renderPickup();
   const rr = live.reviewRequests.filter((p) => visible(p.repo));
   $("#rrSummary").textContent = `Waiting on my review (${rr.length})`;
@@ -546,10 +556,10 @@ function renderLive({ pickup = true } = {}) {
 function prTable(prs) {
   return `<table><thead><tr><th>Pull request</th><th>Status</th><th class="num lines">Lines</th><th class="num">Updated</th></tr></thead><tbody>` +
     prs.map((p) => {
-      if (p.merged_at) return `<tr><td><div class="item"><span class="repo">${esc(p.repo)} #${p.number}</span><a class="title" href="${p.url}"${tt(p.title)} target="_blank">${esc(p.title)}</a></div></td><td><span class="pill good">Merged</span></td><td class="num when lines"></td><td class="num when">${ago(p.merged_at)}</td></tr>`;
+      if (p.merged_at) return `<tr><td><div class="item"><span class="repo">${esc(p.repo)} #${p.number}</span><a class="title" href="${esc(p.url)}"${tt(p.title)} target="_blank" rel="noopener">${esc(p.title)}</a></div></td><td><span class="pill good">Merged</span></td><td class="num when lines"></td><td class="num when">${ago(p.merged_at)}</td></tr>`;
       const [t, c] = prPhase(p);
-      return `<tr><td><div class="item"><span class="repo">${esc(p.repo)} #${p.number} — ${esc(p.head)}</span><a class="title" href="${p.url}"${tt(p.title)} target="_blank">${esc(p.title)}</a></div></td>
-      <td><span class="${c}">${t}</span>${p.mergeable === "CONFLICTING" ? `<span class="pill bad">Conflicts</span>` : ""}${p.closes.map((i) => `<a class="pill" href="${i.url}"${tt(i.title)} target="_blank">Closes #${i.number}</a>`).join("")}${p.reviewers.map((r) => `<span class="pill">${esc(r)}</span>`).join("")}</td>
+      return `<tr><td><div class="item"><span class="repo">${esc(p.repo)} #${p.number} — ${esc(p.head)}</span><a class="title" href="${esc(p.url)}"${tt(p.title)} target="_blank" rel="noopener">${esc(p.title)}</a></div></td>
+      <td><span class="${c}">${t}</span>${p.mergeable === "CONFLICTING" ? `<span class="pill bad">Conflicts</span>` : ""}${p.closes.map((i) => `<a class="pill" href="${esc(i.url)}"${tt(i.title)} target="_blank" rel="noopener">Closes #${i.number}</a>`).join("")}${p.reviewers.map((r) => `<span class="pill">${esc(r)}</span>`).join("")}</td>
       <td class="num when lines">+${p.additions} −${p.deletions}</td><td class="num when">${ago(p.updated_at)}</td></tr>`; }).join("") + "</tbody></table>";
 }
 function entryCount(v) {
@@ -610,7 +620,7 @@ function renderDaily({ withLive = true } = {}) {
   const pick = (id) => { if (activeTile === id) return; activeTile = id; store.set("activeTile", activeTile); renderDaily(); loader.nudge(); };
   document.querySelectorAll(".tile").forEach((b) => { b.onclick = (e) => { if (e.target.closest(".dates, .datelink, .preset")) return; pick(b.dataset.tile); }; b.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && !e.target.closest(".dates, .preset")) { e.preventDefault(); pick(b.dataset.tile); } }; });
   const useCustom = () => { store.set("customPreset", customPreset); store.set("customRange", customRange); activeTile = "custom"; store.set("activeTile", activeTile); renderDaily(); loader.nudge(); };
-  const applyDates = () => { const f = $("#from").value, t = $("#to").value; if (!f || !t) return; customRange = f <= t ? { from: f, to: t } : { from: t, to: f }; customPreset = null; useCustom(); };
+  const applyDates = () => { const f = $("#from").value, t = $("#to").value; if (!f || !t) return; const c = clampRange({ from: f, to: t }); customRange = { from: c.from, to: c.to }; customPreset = null; useCustom(); if (c.clamped) setStatus(`Range capped at ${Dates.MAX_RANGE_DAYS} days`, false); };
   // Choosing "Custom dates" keeps the range on screen, now fixed. On the Custom tile that
   // range is already loaded, so it opens the picker without reloading, which would redraw
   // the tile and close the picker; from another tile it loads the range first.
@@ -693,7 +703,7 @@ document.querySelectorAll("#issueFilter button, #prFilter button").forEach((b) =
 $("#issueWin").onchange = (e) => { winOnly.issues = e.target.checked; store.set("winOnly", winOnly); renderLive({ pickup: false }); };
 $("#prWin").onchange = (e) => { winOnly.prs = e.target.checked; store.set("winOnly", winOnly); renderLive({ pickup: false }); };
 $("#workWeek").onchange = (e) => { workWeek = e.target.checked; store.set("workWeek", workWeek); renderDaily(); loader.nudge(); };
-$("#refresh").onclick = () => { loadLive(); loadDaily({ force: true }); };
+$("#refresh").onclick = (e) => { loadLive(); loadDaily({ force: true, forceAll: e.shiftKey }); };
 $("#pickupRefresh").onclick = () => loadLive($("#pickupRefresh"));
 let resizeRaf = 0;
 window.addEventListener("resize", () => {
@@ -724,7 +734,7 @@ function renderPickup() {
     if (zoneFilter !== null && zoneFilter !== z) return "";
     if (z === 0 && rows.length === 0 && zoneFilter === null) return "";
     return `<section class="band${z === 0 ? " priority" : ""}" style="--zc:${zn.color}"><header class="band-head"><span class="zone">${z === 0 ? "!" : zn.z}</span><h3>${zn.name}</h3><span class="band-count"><b>${rows.length}</b> ${rows.length === 1 ? "issue" : "issues"}</span><p class="band-blurb">${zn.blurb}</p></header><ol>` +
-      rows.map((i, k) => `<li><span class="stripe"></span><span class="rank">${start + k + 1}</span><div class="cell"><a class="title" href="${i.url}"${tt(i.title)} target="_blank">${esc(i.title)}</a>${i.why ? `<p class="why">${esc(i.why)}</p>` : ""}<div class="meta"><span class="pill repo">${esc(i.repo.split("/")[1])}<b>#${i.number}</b></span>${workPills(i)}${i.labels.map((l) => `<span class="pill">${esc(l.name)}</span>`).join("")}<span class="pill">${ageDays(i.created_at)}d open</span>${i.comments ? `<span class="pill">${i.comments} comment${i.comments === 1 ? "" : "s"}</span>` : ""}</div></div></li>`).join("") + `</ol></section>`;
+      rows.map((i, k) => `<li><span class="stripe"></span><span class="rank">${start + k + 1}</span><div class="cell"><a class="title" href="${esc(i.url)}"${tt(i.title)} target="_blank" rel="noopener">${esc(i.title)}</a>${i.why ? `<p class="why">${esc(i.why)}</p>` : ""}<div class="meta"><span class="pill repo">${esc(i.repo.split("/")[1])}<b>#${i.number}</b></span>${workPills(i)}${i.labels.map((l) => `<span class="pill">${esc(l.name)}</span>`).join("")}<span class="pill">${ageDays(i.created_at)}d open</span>${i.comments ? `<span class="pill">${i.comments} comment${i.comments === 1 ? "" : "s"}</span>` : ""}</div></div></li>`).join("") + `</ol></section>`;
   }).join("");
 }
 

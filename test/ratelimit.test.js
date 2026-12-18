@@ -494,3 +494,15 @@ test("regression: a search and an API call waiting on a failed probe don't both 
   assert.equal(await a, "network down");
   assert.deepEqual(gh.calls.map((c) => [c.label, Math.round((c.at - NOW) / 1000)]), [["a", 0], ["a", 10], ["search", 12], ["b", 17]]);
 });
+
+test("queued search waiter fails once wall-clock wait exceeds patienceMs", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW });
+  let releaseFirst;
+  const lane = searchLane({ gapMs: 1000, patienceMs: 3000 });
+  const first = lane.request(() => new Promise((r) => (releaseFirst = () => r(reply(200, "{}")))), user());
+  const second = lane.request(() => Promise.resolve(reply(200, "{}")), user()).catch((e) => e.code);
+  await advance(t, 4000);
+  releaseFirst();
+  await first;
+  assert.equal(await second, 429, "second waiter expires once patienceMs elapsed while queued");
+});

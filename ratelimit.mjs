@@ -117,12 +117,15 @@ export function searchLane({ gapMs = SEARCH_GAP_MS, patienceMs = PATIENCE_MS, re
   function pump() {
     clearTimeout(s.timer); s.timer = null;
     if (s.busy) return;
-    // A waiter whose patience the pause outlasts fails now rather than hanging the queue.
+    // A waiter whose patience the pause or queue time outlasts fails now rather than hanging the queue.
     // Checked on every turn, since another path can extend the penalty at any time.
-    for (const w of s.queue.filter((w) => pauseEnd(w.prio) > w.deadline)) { s.queue.splice(s.queue.indexOf(w), 1); w.fail(limited(pauseEnd(w.prio))); }
+    const now = Date.now();
+    for (const w of s.queue.filter((w) => Math.max(now, pauseEnd(w.prio)) > w.deadline)) {
+      s.queue.splice(s.queue.indexOf(w), 1);
+      w.fail(limited(Math.max(pauseEnd(w.prio), now + gapMs)));
+    }
     const next = s.queue.find((w) => !w.prio.background) || (s.users ? null : s.queue[0]);
     if (!next) return;
-    const now = Date.now();
     const at = Math.max(s.last + gapMs, pauseEnd(next.prio));
     if (at > now) { s.timer = setTimeout(pump, at - now); return; }
     if (penalty.probe) { penalty.probe.then(pump); return; } // another path's call is going out alone

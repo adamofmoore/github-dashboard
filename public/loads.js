@@ -23,7 +23,7 @@
       if (out.at[d] > seq) continue;
       out.at[d] = seq;
       for (const m of Object.keys(answer.metrics)) out.metrics[m][d] = answer.metrics[m][d] ?? [];
-      if (settledSet) { if (settledSet.has(d)) out.settled.add(d); else out.settled.delete(d); }
+      if (settledSet) { if (settledSet.has(d) && (!answer.today || d < answer.today)) out.settled.add(d); else out.settled.delete(d); }
     }
     return out;
   }
@@ -70,13 +70,15 @@
       if (r.running) return;
       r.running = true; onStatus(r);
       while (round === r) {
+        const ws = windows();
         const done = Object.keys(held?.at || {}).filter((d) => held.at[d] >= r.first);
-        if (r.quiet && held?.settled?.size) for (const d of held.settled) done.push(d);
-        const ws = windows(), [piece] = plan(ws, [...done, ...r.failed]);
+        const currentDay = ws[0]?.[ws[0].length - 1];
+        if (r.quiet && held?.settled?.size) for (const d of held.settled) if (d !== currentDay) done.push(d);
+        const [piece] = plan(ws, [...done, ...r.failed]);
         if (!piece) break;
         const s = ++seq, live = new Set(ws[0]);
         try {
-          const a = await fetch(piece[0], piece[piece.length - 1], r.force && piece.some((d) => live.has(d)));
+          const a = await fetch(piece[0], piece[piece.length - 1], Boolean(r.forceAll || (r.force && piece.some((d) => live.has(d)))));
           held = hold(held, a, s);
           r.stale.push(...(a.stale || [])); r.pending.push(...(a.pending || []));
           onAnswer(a);
@@ -97,8 +99,8 @@
         held = hold(held, answer, 0);
         onAnswer(answer);
       },
-      start({ force = false, quiet = false } = {}) {
-        round = { first: seq + 1, force, quiet, running: false, failed: new Set(), stale: [], pending: [], error: null };
+      start({ force = false, forceAll = false, quiet = false } = {}) {
+        round = { first: seq + 1, force, forceAll, quiet, running: false, failed: new Set(), stale: [], pending: [], error: null };
         pump(round);
       },
       // The windows changed (a tile or range was picked): load what they now need.

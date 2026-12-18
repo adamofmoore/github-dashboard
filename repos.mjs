@@ -46,7 +46,10 @@ export function createRepoScanner({ roots, skip, file, home = process.env.HOME, 
   function walk() {
     walking ??= scan(roots, skip, home).then((list) => {
       saved = { at: Date.now(), list };
-      fs.promises.writeFile(file, JSON.stringify(saved)).catch((e) => log(`could not save the local repo list: ${e.message}`));
+      const tmp = `${file}.tmp`;
+      fs.promises.writeFile(tmp, JSON.stringify(saved), { mode: 0o600 })
+        .then(() => fs.promises.rename(tmp, file))
+        .catch((e) => log(`could not save the local repo list: ${e.message}`));
       return list;
     }).finally(() => { walking = null; });
     return walking;
